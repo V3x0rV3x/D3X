@@ -16,7 +16,8 @@ const TABS = [
   { id: "done", label: "Déjà en seed pour V3X", statuses: ["seeding", "in_client", "on_v3x"], empty: "Aucun torrent V3X dans ce client pour l'instant." },
   { id: "renamed", label: "Noms différents", statuses: ["renamed"], selectable: true, empty: "", note: "Mêmes fichiers que sur V3X, sous d'autres noms. D3X ajoute la release V3X à l'arrêt, donne à ses fichiers les noms de ta copie dans le client, puis vérifie : elle ne démarre qu'à 100 %. Rien n'est créé, déplacé ni renommé sur ton disque." },
   { id: "none", label: "Pas sur V3X", statuses: ["none"], selectable: true, empty: "", note: "Ces releases n'existent pas sur V3X : de bonnes candidates à un upload. « Publier » ouvre la fiche d'une release ; coches-en plusieurs pour les passer au crible du Lot." },
-  { id: "other", label: "Autres", statuses: ["same_video", "gone_v3x", "partial", "error", "removed", "missing"], empty: "" },
+  { id: "same", label: "Même vidéo", statuses: ["same_video"], selectable: true, empty: "", note: "La vidéo de ta copie est sur V3X à l'octet près, sous une autre forme (autre nom, .nfo en plus ou en moins, dossier au lieu d'un fichier seul). D3X pose la release V3X sur ta copie, à l'arrêt, et la fait vérifier : elle ne démarre que si tout est identique. S'il ne lui manque que de petits fichiers annexes (.nfo, sous-titres), le client les télécharge, puis seede. Aucun fichier de ta copie n'est déplacé ni remplacé." },
+  { id: "other", label: "Autres", statuses: ["gone_v3x", "partial", "error", "removed", "missing"], empty: "" },
 ];
 
 const STATUS = {
@@ -1100,12 +1101,13 @@ function tabOf(status) {
 // pendant son ajout et sa vérification.
 function tabOfRow(r) {
   if (r.match && r.match.kind === "renamed" && ["queued", "checking", "failed"].includes(r.status)) return TABS.find((t) => t.id === "renamed");
+  if (r.match && ["same_video", "same_file"].includes(r.match.kind) && ["queued", "checking", "failed"].includes(r.status)) return TABS.find((t) => t.id === "same");
   return tabOf(r.status);
 }
 
 // Ligne qu'on peut cocher pour l'ajouter.
 function canAdd(r) {
-  return r.status === "add" || (r.status === "renamed" && !!r.canAdd);
+  return r.status === "add" || ((r.status === "renamed" || r.status === "same_video") && !!r.canAdd);
 }
 
 // Ligne « Pas sur V3X » qu'on peut choisir pour la publier.
@@ -1245,7 +1247,7 @@ function hideForbidden() {
 // ajouter » et « Noms différents », une release qu'il ne veut pas seeder pour
 // l'instant (MasterMan, 21/10/26). Elles ne reviennent plus à chaque analyse.
 // Gardé sur l'appareil.
-const IGNORABLE = ["none", "add", "renamed"];
+const IGNORABLE = ["none", "add", "renamed", "same_video"];
 function ignorable(r) {
   return IGNORABLE.includes(r.status);
 }
@@ -1334,7 +1336,7 @@ function relayOf(r) {
 function reanimBadges(r) {
   const out = [];
   const m = r.match;
-  if (!m || !["add", "renamed"].includes(r.status)) return out;
+  if (!m || !["add", "renamed", "same_video"].includes(r.status)) return out;
   const rl = relayOf(r);
   if (rl) {
     const b = el("span", "req relay", "Relais" + (ui.relayPrime ? " · +" + ui.relayPrime.toLocaleString("fr-FR") + " jetons" : ""));
@@ -1676,11 +1678,13 @@ function rowEl(r) {
   const box = el("div", "state");
   const [label, kind] = r.status === "renamed" && r.canAdd
     ? ["À ajouter sous tes noms", "add"]
-    : r.status === "same_video" && r.match && r.match.kind === "same_file"
-      ? ["Même fichier sur V3X", ""] // image disque d'un jeu, même nom de release (1.1.25)
-      : r.idle && (r.status === "on_v3x" || r.status === "in_client")
-        ? ["À l'arrêt", "warn"] // torrent V3X arrêté dans le client : ne seede pas (Encrypted_Shards, 1.1.45)
-        : STATUS[r.status] || [r.status, ""];
+    : r.status === "same_video" && r.canAdd
+      ? ["À poser sur ta copie", "add"] // même vidéo, autre forme (1.1.71)
+      : r.status === "same_video" && r.match && r.match.kind === "same_file"
+        ? ["Même fichier sur V3X", ""] // image disque d'un jeu, même nom de release (1.1.25)
+        : r.idle && (r.status === "on_v3x" || r.status === "in_client")
+          ? ["À l'arrêt", "warn"] // torrent V3X arrêté dans le client : ne seede pas (Encrypted_Shards, 1.1.45)
+          : STATUS[r.status] || [r.status, ""];
   box.append(el("span", "pill " + kind, label));
   if (r.status === "checking" && r.progress > 0) {
     const bar = el("div", "mini");

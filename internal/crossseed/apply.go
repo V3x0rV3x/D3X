@@ -42,7 +42,8 @@ func (e *Engine) Apply(keys []string) (int, error) {
 			continue
 		}
 		// « Noms différents » : seulement si le client sait renommer.
-		if st := e.statusOf(r); st != StAdd && !(st == StRenamed && r.CanAdd) {
+		// « Même vidéo » : si la ligne est ajoutable.
+		if st := e.statusOf(r); st != StAdd && !((st == StRenamed || st == StSameVideo) && r.CanAdd) {
 			continue
 		}
 		r.Status = StQueued
@@ -72,7 +73,7 @@ func (e *Engine) runQueue(ctx context.Context) {
 		e.applying, e.current = false, ""
 		for _, k := range e.queue { // arrêt : ce qui restait redevient ajoutable
 			if r := e.rows[k]; r != nil && r.Status == StQueued {
-				r.Status = StAdd
+				r.Status = againStatus(r)
 			}
 		}
 		e.queue = nil
@@ -118,10 +119,7 @@ func (e *Engine) runQueue(ctx context.Context) {
 // demande la vérification, dans le client qui a la copie. Renvoie le statut
 // de la ligne.
 func (e *Engine) addOne(ctx context.Context, r *Row) (string, string) {
-	again := StAdd // rien n'a été fait : la ligne reste ajoutable
-	if r.Match != nil && r.Match.Kind == "renamed" {
-		again = StRenamed
-	}
+	again := againStatus(r) // rien n'a été fait : la ligne reste ajoutable
 	env, err := e.clients()
 	if err != nil {
 		return again, err.Error()
@@ -132,6 +130,9 @@ func (e *Engine) addOne(ctx context.Context, r *Row) (string, string) {
 	}
 	if r.Match != nil && r.Match.Kind == "renamed" {
 		return e.addRenamed(ctx, env, *tg, r)
+	}
+	if r.Match != nil && (r.Match.Kind == "same_video" || r.Match.Kind == "same_file") {
+		return e.addSameVideo(ctx, env, *tg, r)
 	}
 	m := r.Match
 	raw, err := env.V3X.DownloadTorrent(ctx, &v3x.Retry{}, m.ID)
@@ -174,6 +175,20 @@ func (e *Engine) addOne(ctx context.Context, r *Row) (string, string) {
 		return StFailed, err.Error()
 	}
 	return StChecking, ""
+}
+
+// againStatus : le statut d'une ligne ajoutable à qui rien n'est arrivé (file
+// arrêtée, client injoignable) : elle retourne dans son onglet.
+func againStatus(r *Row) string {
+	if r.Match != nil {
+		switch r.Match.Kind {
+		case "renamed":
+			return StRenamed
+		case "same_video", "same_file":
+			return StSameVideo
+		}
+	}
+	return StAdd
 }
 
 // saveDir : le dossier où le client doit trouver la release. rel est la fin

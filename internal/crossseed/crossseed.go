@@ -116,7 +116,8 @@ type Row struct {
 	Detail   string     `json:"detail,omitempty"`
 	Match    *v3x.Match `json:"match,omitempty"`
 	Progress float64    `json:"progress,omitempty"`
-	// CanAdd : ligne « noms différents » ajoutable (le client sait renommer).
+	// CanAdd : ligne « noms différents » ajoutable (le client sait renommer),
+	// ou « même vidéo » à poser sur ta copie (1.1.71).
 	CanAdd bool `json:"canAdd,omitempty"`
 	// Path : l'emplacement de la copie, vu par le client.
 	Path string `json:"path,omitempty"`
@@ -635,6 +636,14 @@ func (e *Engine) runScan(ctx context.Context) error {
 			e.scan.Warn = msg
 		}
 		e.mu.Unlock()
+	}
+	// « Même vidéo » : D3X peut la poser sur ta copie (1.1.71, YataReborn), le
+	// .torrent de la fiche tranchera au moment de l'ajout.
+	for _, r := range left {
+		if r.Status == StSameVideo && r.Match != nil {
+			r.CanAdd = true
+			r.Detail += sameVideoCanAdd
+		}
 	}
 
 	// Plusieurs copies identiques rangées à des endroits différents (une par
