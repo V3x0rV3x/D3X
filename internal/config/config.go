@@ -49,6 +49,11 @@ type Config struct {
 	// à 100 % : il suit alors la catégorie, comme un téléchargement ordinaire
 	// (YataReborn, 21/11/26). Rangé ailleurs, il reste en gestion manuelle.
 	AutoTMM bool `json:"autoTMM,omitempty"`
+	// ReuseClientTorrent : une publication reprend les empreintes du .torrent
+	// de l'un des clients qui a exactement ces fichiers, où qu'il soit rangé
+	// et même incomplet, au lieu de relire la release. Sinon, D3X hache comme
+	// d'habitude.
+	ReuseClientTorrent bool `json:"reuseClientTorrent,omitempty"`
 	// Browser : la commande qui ouvre les liens de D3X (fiches V3X, « Ouvrir
 	// dans le navigateur ») : programme (chemin complet) puis arguments,
 	// l'adresse est ajoutée à la fin. Par exemple un profil Firefox à part.

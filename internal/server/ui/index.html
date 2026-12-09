@@ -606,6 +606,8 @@
       <p class="hint">Pour ranger à part ce que tu publies avec Publier et le Lot. Vide : la catégorie ou l'étiquette ci-dessus.</p>
       <label class="check"><input id="f-autotmm" type="checkbox"> Gestion automatique de qBittorrent quand c'est possible</label>
       <p class="hint">Un torrent ajouté dans le dossier même de sa catégorie passe en gestion automatique une fois vérifié à 100 % : il suit ensuite la catégorie, comme un téléchargement ordinaire (déplacements compris). Rangé ailleurs, il reste en gestion manuelle : en gestion automatique, qBittorrent déplacerait ses fichiers vers le dossier de la catégorie.</p>
+      <label class="check"><input id="f-reuse" type="checkbox"> Reprendre le .torrent du client quand il a exactement ces fichiers</label>
+      <p class="hint">Publier et le Lot reprennent alors les empreintes du .torrent de l'un de tes clients qui a exactement ces fichiers (même nom, mêmes chemins, mêmes tailles), où qu'il y soit rangé et même incomplet, au lieu de relire toute la release : utile quand les fichiers sont sur un NAS. D3X relit d'abord quelques morceaux de chaque fichier pour s'assurer que ce sont bien les mêmes données. Si rien ne correspond, il fabrique le .torrent comme d'habitude.</p>
       <label for="f-skiptags">Étiquettes à ne jamais publier</label>
       <input id="f-skiptags" type="text" autocomplete="off" spellcheck="false" placeholder="aucune">
       <p class="hint">Une release dont un torrent de ton client porte l'une de ces étiquettes (<code>noHL</code>, par exemple) n'est jamais publiée par le Lot, même si d'autres torrents sans étiquette seedent les mêmes fichiers. Plusieurs : sépare-les par des virgules.</p>

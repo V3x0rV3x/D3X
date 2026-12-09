@@ -203,10 +203,16 @@ func lessPath(a, b string) bool {
 	return len(sa) < len(sb)
 }
 
+// Bornes de la taille d'un morceau choisie par AutoPieceLength.
+const (
+	MinPieceLength = 32 << 10
+	MaxPieceLength = 16 << 20
+)
+
 // AutoPieceLength vise 2 000 pièces au plus, de 32 Kio à 16 Mio.
 func AutoPieceLength(total int64) int64 {
-	pl := int64(32 << 10)
-	for pl < 16<<20 && total/pl >= 2000 {
+	pl := int64(MinPieceLength)
+	for pl < MaxPieceLength && total/pl >= 2000 {
 		pl <<= 1
 	}
 	return pl
@@ -232,9 +238,19 @@ func (p *Plan) Hash(ctx context.Context, createdBy string, progress Progress) (r
 	if err != nil {
 		return nil, false, err
 	}
+	raw, err = p.Encode(p.PieceLength, pieces, createdBy)
+	if err != nil {
+		return nil, false, err
+	}
+	cachePut(key, raw)
+	return raw, false, nil
+}
+
+// Encode construit le .torrent à partir d'empreintes de pièces déjà calculées.
+func (p *Plan) Encode(pieceLength int64, pieces []byte, createdBy string) ([]byte, error) {
 	info := bencode.Dict{
 		"name":         []byte(p.Name),
-		"piece length": p.PieceLength,
+		"piece length": pieceLength,
 		"pieces":       pieces,
 		"private":      int64(1),
 		"source":       []byte(Source),
@@ -253,17 +269,12 @@ func (p *Plan) Hash(ctx context.Context, createdBy string, progress Progress) (r
 		}
 		info["files"] = list
 	}
-	raw, err = bencode.Encode(bencode.Dict{
+	return bencode.Encode(bencode.Dict{
 		"announce":      []byte("https://announce.v3x.club/announce"),
 		"created by":    []byte(createdBy),
 		"creation date": time.Now().Unix(),
 		"info":          info,
 	})
-	if err != nil {
-		return nil, false, err
-	}
-	cachePut(key, raw)
-	return raw, false, nil
 }
 
 type job struct {

@@ -74,9 +74,11 @@ type Job struct {
 	State     string     `json:"state"`
 	Hashed    int64      `json:"hashed"`
 	FromCache bool       `json:"fromCache"`
-	InfoHash  string     `json:"infoHash,omitempty"`
-	Error     string     `json:"error,omitempty"`
-	ErrorBody string     `json:"errorBody,omitempty"`
+	// Reused : les empreintes viennent du torrent du client, rien n'a été haché.
+	Reused    bool   `json:"reused,omitempty"`
+	InfoHash  string `json:"infoHash,omitempty"`
+	Error     string `json:"error,omitempty"`
+	ErrorBody string `json:"errorBody,omitempty"`
 	// DupError : la recherche de doublon sur V3X n'a pas répondu (la raison) ;
 	// Duplicate et Gone ne disent alors rien. Publier passe outre (le site
 	// refuse un doublon à l'envoi) ; le Lot ne range pas la release sans savoir.
@@ -115,6 +117,8 @@ type Job struct {
 	exclude []string
 	raw     []byte
 	cancel  context.CancelFunc
+
+	reuseEnv *crossseed.Env // les clients où chercher un .torrent à reprendre
 }
 
 // Manager garde les publications de la session.
@@ -269,6 +273,9 @@ func (m *Manager) StartCtx(parent context.Context, src source.Source, where stri
 	defer cancel()
 	// Le client qui seedera, et où il voit le dossier parent.
 	j.setPlace(pick(ctx, env, src, src.Dir(plan.Root)), cfg)
+	if cfg.ReuseClientTorrent {
+		j.reuseEnv = env
+	}
 
 	// L'annulation existe avant le hachage : posée dans la goroutine, elle
 	// manquait à un Cancel arrivé juste après Start (le Lot annule tout de
@@ -285,11 +292,33 @@ func (m *Manager) StartCtx(parent context.Context, src source.Source, where stri
 }
 
 func (m *Manager) hash(ctx context.Context, j *Job) {
-	raw, cached, err := j.src.Hash(ctx, j.plan, j.exclude, "D3X "+m.version, func(done, total int64) {
-		m.mu.Lock()
-		j.Hashed = done
-		m.mu.Unlock()
-	})
+	var (
+		raw    []byte
+		cached bool
+		err    error
+	)
+	reused := false
+	if j.reuseEnv != nil {
+		rctx, rcancel := context.WithTimeout(ctx, 20*time.Second)
+		var pl int64
+		raw, pl, reused = reuseFromClients(rctx, j.reuseEnv, j.src, j.plan, "D3X "+m.version)
+		rcancel()
+		if ctx.Err() != nil {
+			return
+		}
+		if reused {
+			m.mu.Lock()
+			j.PieceLength, j.Reused = pl, true
+			m.mu.Unlock()
+		}
+	}
+	if !reused {
+		raw, cached, err = j.src.Hash(ctx, j.plan, j.exclude, "D3X "+m.version, func(done, total int64) {
+			m.mu.Lock()
+			j.Hashed = done
+			m.mu.Unlock()
+		})
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {

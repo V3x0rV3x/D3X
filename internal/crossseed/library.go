@@ -1,9 +1,7 @@
 package crossseed
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha1"
 	"errors"
 	"fmt"
 	"path"
@@ -31,6 +29,10 @@ const (
 	libMaxCandidates = 300 // .torrent lus au plus par analyse
 	libPiecesPerFile = 3   // morceaux vérifiés par fichier
 )
+
+// VerifiedPerFile : morceaux relus par fichier avant de faire confiance à un
+// .torrent, ici comme pour la reprise d'un .torrent du client.
+const VerifiedPerFile = libPiecesPerFile
 
 // libMinSize : tailles envoyées au site, gros fichiers seulement (le site
 // refuse en dessous de 50 Mio).
@@ -521,21 +523,13 @@ func commonDir(pairs []libPair) string {
 func verifyPieces(ctx context.Context, io LibraryIO, src string, t *torrent.Torrent, pairs []libPair) (int, error) {
 	n := 0
 	for _, p := range pairs {
-		for _, i := range t.InnerPieces(p.v, libPiecesPerFile) {
-			off := int64(i)*t.PieceLength - p.v.Offset
-			b, err := io.ReadAt(ctx, src, p.local.Path, off, t.PieceLength)
-			if err != nil {
-				return 0, err
-			}
-			if int64(len(b)) != t.PieceLength {
-				return -1, nil
-			}
-			sum := sha1.Sum(b)
-			if !bytes.Equal(sum[:], t.PieceHash(i)) {
-				return -1, nil
-			}
-			n++
+		k, err := t.VerifyFile(p.v, libPiecesPerFile, func(off, size int64) ([]byte, error) {
+			return io.ReadAt(ctx, src, p.local.Path, off, size)
+		})
+		if err != nil || k < 0 {
+			return k, err
 		}
+		n += k
 	}
 	return n, nil
 }

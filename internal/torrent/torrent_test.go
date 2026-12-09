@@ -1,7 +1,9 @@
 package torrent
 
 import (
+	"crypto/sha1"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,5 +191,96 @@ func TestNodeString(t *testing.T) {
 		if got := nodeString([]byte(in)); got != want {
 			t.Errorf("nodeString(%q) = %q, attendu %q", in, got, want)
 		}
+	}
+}
+
+// pieceFixture : quatre fichiers sans bourrage, des morceaux de 1024 octets,
+// et les octets de chacun. Le dernier morceau (262 octets) tient la fin de
+// « c » et tout « d » ; « b » est plus petit qu'un morceau et chevauche « a »
+// et « c ».
+func pieceFixture(t *testing.T) (*Torrent, [][]byte) {
+	t.Helper()
+	const pl = 1024
+	var all []byte
+	var data [][]byte
+	var list []bencode.Value
+	for i, f := range []struct {
+		name string
+		size int
+	}{{"a", 1500}, {"b", 100}, {"c", 700}, {"d", 10}} {
+		b := make([]byte, f.size)
+		for j := range b {
+			b[j] = byte(i*37 + j)
+		}
+		data = append(data, b)
+		all = append(all, b...)
+		list = append(list, bencode.Dict{"length": int64(f.size), "path": []bencode.Value{[]byte(f.name)}})
+	}
+	var pieces []byte
+	for off := 0; off < len(all); off += pl {
+		sum := sha1.Sum(all[off:min(off+pl, len(all))])
+		pieces = append(pieces, sum[:]...)
+	}
+	raw, err := bencode.Encode(bencode.Dict{"info": bencode.Dict{"name": []byte("Ma.Release"), "piece length": int64(pl), "files": list, "pieces": pieces}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tt, data
+}
+
+func TestVerifyFirstPiece(t *testing.T) {
+	tt, data := pieceFixture(t)
+	read := func(i int, off, n int64) ([]byte, error) { return data[i][off : off+n], nil }
+	for k, name := range []string{"a", "b", "c", "d"} {
+		ok, err := tt.VerifyFirstPiece(k, read)
+		if err != nil || !ok {
+			t.Fatalf("fichier %s : ok %v, erreur %v", name, ok, err)
+		}
+	}
+	var asked [][3]int64
+	tt.VerifyFirstPiece(1, func(i int, off, n int64) ([]byte, error) {
+		asked = append(asked, [3]int64{int64(i), off, n})
+		return data[i][off : off+n], nil
+	})
+	want := [][3]int64{{0, 1024, 476}, {1, 0, 100}, {2, 0, 448}}
+	if len(asked) != len(want) || asked[0] != want[0] || asked[1] != want[1] || asked[2] != want[2] {
+		t.Fatalf("lectures %v, attendu %v", asked, want)
+	}
+	asked = nil
+	tt.VerifyFirstPiece(3, func(i int, off, n int64) ([]byte, error) {
+		asked = append(asked, [3]int64{int64(i), off, n})
+		return data[i][off : off+n], nil
+	})
+	if len(asked) != 2 || asked[0] != [3]int64{2, 448, 252} || asked[1] != [3]int64{3, 0, 10} {
+		t.Fatalf("dernier morceau : lectures %v", asked)
+	}
+}
+
+func TestVerifyFirstPieceDiffers(t *testing.T) {
+	tt, data := pieceFixture(t)
+	for _, c := range []struct {
+		name string
+		read func(i int, off, n int64) ([]byte, error)
+	}{
+		{"octet différent dans un voisin", func(i int, off, n int64) ([]byte, error) {
+			b := append([]byte(nil), data[i][off:off+n]...)
+			if i == 0 {
+				b[len(b)-1]++
+			}
+			return b, nil
+		}},
+		{"lecture trop courte", func(i int, off, n int64) ([]byte, error) { return data[i][off : off+n-1], nil }},
+	} {
+		if ok, err := tt.VerifyFirstPiece(1, c.read); ok || err != nil {
+			t.Fatalf("%s : ok %v, erreur %v", c.name, ok, err)
+		}
+	}
+	boom := errors.New("lecture impossible")
+	if _, err := tt.VerifyFirstPiece(1, func(int, int64, int64) ([]byte, error) { return nil, boom }); !errors.Is(err, boom) {
+		t.Fatalf("erreur %v, attendu %v", err, boom)
 	}
 }

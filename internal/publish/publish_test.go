@@ -46,6 +46,7 @@ type fakeClient struct {
 type fakeEnt struct {
 	qbit.Torrent
 	left int
+	raw  []byte
 }
 
 func newFakeClient(t *testing.T) *fakeClient {
@@ -78,6 +79,13 @@ func newFakeClient(t *testing.T) *fakeClient {
 				out = append(out, e.Torrent)
 			}
 			json.NewEncoder(w).Encode(out)
+		case "/api/v2/torrents/export":
+			e := f.list[strings.ToLower(r.Form.Get("hash"))]
+			if e == nil || len(e.raw) == 0 {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Write(e.raw)
 		case "/api/v2/torrents/add":
 			r.ParseMultipartForm(1 << 20)
 			f.added = map[string]string{}
@@ -178,7 +186,13 @@ func release(t *testing.T) (parent, dir string) {
 
 // envOf : V3X et des clients joignables, dans cet ordre.
 func envOf(site *fakeSite, targets ...crossseed.Target) crossseed.Clients {
+	return envWith(site, func(*config.Config) {}, targets...)
+}
+
+// envWith : envOf avec un réglage posé sur la configuration.
+func envWith(site *fakeSite, set func(*config.Config), targets ...crossseed.Target) crossseed.Clients {
 	cfg := config.Defaults()
+	set(cfg)
 	for _, t := range targets {
 		cfg.Clients = append(cfg.Clients, config.ClientConfig{ID: t.ID, Name: t.Name, PathMap: t.PathMap})
 	}

@@ -619,7 +619,7 @@ function renderJob() {
   else if (j.state === "error") setStep("#st-hash", "bad", j.error);
   else if (j.state === "hashing") {
     setStep("#st-hash", "run", "Hachage : " + fmtSize(j.hashed) + " sur " + fmtSize(j.total));
-  } else setStep("#st-hash", "ok", j.fromCache ? "Repris du cache : ces fichiers ont déjà été hachés." : "Prêt.");
+  } else setStep("#st-hash", "ok", j.fromCache ? "Repris du cache : ces fichiers ont déjà été hachés." : j.reused ? "Repris du .torrent de ton client." : "Prêt.");
   $("#st-hash-bar").style.width = (j.total ? Math.round((j.hashed / j.total) * 100) : 0) + "%";
   $("#st-hash .mini").classList.toggle("hidden", j.state !== "hashing");
 

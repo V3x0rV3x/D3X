@@ -453,6 +453,7 @@ function fillSettings() {
   $("#f-pubcat").value = s.pubCategory || "";
   $("#f-pubtag").value = s.pubTag || "";
   $("#f-autotmm").checked = !!s.autoTMM;
+  $("#f-reuse").checked = !!s.reuseClientTorrent;
   $("#f-browser").value = s.browser || "";
   $("#f-browser-row").classList.toggle("hidden", !s.openLinks);
   $("#f-skiptags").value = (s.skipTags || []).join(", ");
@@ -911,6 +912,7 @@ async function saveSettings(ev) {
       pubCategory: $("#f-pubcat").value,
       pubTag: $("#f-pubtag").value,
       autoTMM: $("#f-autotmm").checked,
+      reuseClientTorrent: $("#f-reuse").checked,
       browser: $("#f-browser").value,
       skipTags: $("#f-skiptags").value,
       hashLimit: Math.max(0, Math.round(Number($("#f-hashlimit").value) || 0)),

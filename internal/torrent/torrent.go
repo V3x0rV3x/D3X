@@ -4,6 +4,7 @@
 package torrent
 
 import (
+	"bytes"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
@@ -153,6 +154,65 @@ func (t *Torrent) InnerPieces(f File, max int) []int {
 		out = append(out, first+k*(n-1)/(max-1))
 	}
 	return out
+}
+
+// VerifyFile lit jusqu'à max morceaux entièrement contenus dans f, avec read
+// (décalage dans le fichier, longueur), et compare leur empreinte à celle du
+// .torrent. Renvoie le nombre de morceaux vérifiés, ou -1 au premier morceau
+// différent ou trop court.
+func (t *Torrent) VerifyFile(f File, max int, read func(off, n int64) ([]byte, error)) (int, error) {
+	n := 0
+	for _, i := range t.InnerPieces(f, max) {
+		b, err := read(int64(i)*t.PieceLength-f.Offset, t.PieceLength)
+		if err != nil {
+			return 0, err
+		}
+		if int64(len(b)) != t.PieceLength {
+			return -1, nil
+		}
+		sum := sha1.Sum(b)
+		if !bytes.Equal(sum[:], t.PieceHash(i)) {
+			return -1, nil
+		}
+		n++
+	}
+	return n, nil
+}
+
+// VerifyFirstPiece lit le morceau qui contient le premier octet du fichier
+// k de t.Files, en assemblant avec read (index du fichier dans t.Files,
+// décalage, longueur) les fichiers qu'il couvre, et compare son empreinte à
+// celle du .torrent. Les offsets supposent un .torrent sans bourrage. Faux
+// si une lecture est trop courte ou si l'empreinte diffère. Le dernier
+// morceau peut être plus court que PieceLength.
+func (t *Torrent) VerifyFirstPiece(k int, read func(i int, off, n int64) ([]byte, error)) (bool, error) {
+	if t.PieceLength <= 0 || k < 0 || k >= len(t.Files) {
+		return false, nil
+	}
+	idx := int(t.Files[k].Offset / t.PieceLength)
+	want := t.PieceHash(idx)
+	if want == nil {
+		return false, nil
+	}
+	start := int64(idx) * t.PieceLength
+	end := min(start+t.PieceLength, t.Total)
+	buf := make([]byte, 0, end-start)
+	for i, f := range t.Files {
+		lo, hi := max(start, f.Offset), min(end, f.Offset+f.Size)
+		if hi <= lo {
+			continue
+		}
+		b, err := read(i, lo-f.Offset, hi-lo)
+		if err != nil {
+			return false, err
+		}
+		if int64(len(b)) != hi-lo {
+			return false, nil
+		}
+		buf = append(buf, b...)
+	}
+	sum := sha1.Sum(buf)
+	return bytes.Equal(sum[:], want), nil
 }
 
 // PieceHash : l'empreinte SHA-1 attendue du morceau i.

@@ -102,6 +102,34 @@ func TestScanHashAndCache(t *testing.T) {
 	}
 }
 
+func TestEncodeUsesGivenPieces(t *testing.T) {
+	setEnv(t)
+	dir := filepath.Join(t.TempDir(), "Ma.Release.2024.1080p-D3X")
+	write(t, filepath.Join(dir, "a.mkv"), 200_000, 1)
+	write(t, filepath.Join(dir, "b.srt"), 1_000, 2)
+	p, err := Scan(dir, DefaultExclude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pl = 1 << 16
+	count := int((p.Total + pl - 1) / pl)
+	pieces := bytes.Repeat([]byte("0123456789abcdefghij"), count)
+	raw, err := p.Encode(pl, pieces, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := torrent.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.PieceLength != pl || !bytes.Equal(parsed.Pieces, pieces) || parsed.Name != p.Name {
+		t.Fatalf("pièces ou nom non repris : %d %s", parsed.PieceLength, parsed.Name)
+	}
+	if len(parsed.Files) != 2 || parsed.Files[0].Size != p.Files[0].Size || parsed.Files[1].Size != p.Files[1].Size {
+		t.Fatalf("fichiers : %+v", parsed.Files)
+	}
+}
+
 func TestSingleFile(t *testing.T) {
 	setEnv(t)
 	f := filepath.Join(t.TempDir(), "Film.2020.mkv")
