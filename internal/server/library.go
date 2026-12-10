@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/V3x0rV3x/D3X/internal/client"
 	"github.com/V3x0rV3x/D3X/internal/config"
 	"github.com/V3x0rV3x/D3X/internal/crossseed"
 	"github.com/V3x0rV3x/D3X/internal/pathmap"
@@ -95,7 +97,50 @@ func (s *Server) libraryGet(w http.ResponseWriter, r *http.Request) {
 		"links":    links,
 		"symbolic": symbolic,
 		"client":   target,
+		// Sans liens, le torrent seede les fichiers de la médiathèque : si
+		// qBittorrent leur ajoute « .!qB » pendant la vérification, Plex les
+		// croit supprimés (meptalon, 10/12/26). Avec des liens, seuls les liens
+		// sont renommés.
+		"qbExt": !links && target != "" && s.libQbExt(r.Context(), target),
 	})
+}
+
+// qbExtSeen : la réponse de qBittorrent sur « .!qB », gardée une minute (la
+// Médiathèque relit son état toutes les secondes pendant un ajout).
+var qbExtSeen struct {
+	sync.Mutex
+	id string
+	on bool
+	at time.Time
+}
+
+// libQbExt : le client de la médiathèque ajoute « .!qB » aux fichiers
+// incomplets. Faux s'il ne répond pas ou n'est pas qBittorrent.
+func (s *Server) libQbExt(ctx context.Context, id string) bool {
+	qbExtSeen.Lock()
+	if qbExtSeen.id == id && time.Since(qbExtSeen.at) < time.Minute {
+		on := qbExtSeen.on
+		qbExtSeen.Unlock()
+		return on
+	}
+	qbExtSeen.Unlock()
+	on := false
+	targets, _ := s.targets()
+	for _, t := range targets {
+		if t.ID != id {
+			continue
+		}
+		if m, ok := t.Client.(client.IncompleteMarker); ok {
+			c, cancel := context.WithTimeout(ctx, 3*time.Second)
+			v, err := m.IncompleteExt(c)
+			cancel()
+			on = err == nil && v
+		}
+	}
+	qbExtSeen.Lock()
+	qbExtSeen.id, qbExtSeen.on, qbExtSeen.at = id, on, time.Now()
+	qbExtSeen.Unlock()
+	return on
 }
 
 // libraryClient : le client qui reçoit les ajouts de la médiathèque.

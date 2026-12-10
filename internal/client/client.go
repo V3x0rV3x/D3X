@@ -67,6 +67,12 @@ type RootStripper interface {
 	CanStripRoot() bool
 }
 
+// IncompleteMarker : le client peut renommer les fichiers incomplets
+// (qBittorrent : extension « .!qB »), y compris pendant une vérification.
+type IncompleteMarker interface {
+	IncompleteExt(ctx context.Context) (bool, error)
+}
+
 // Client est un client torrent.
 type Client interface {
 	// Kind nomme le client (« qBittorrent »…).

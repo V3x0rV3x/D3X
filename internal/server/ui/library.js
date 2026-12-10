@@ -234,6 +234,15 @@ function libRender() {
     ? "Ajout par liens " + (d.symbolic ? "symboliques" : "physiques") + ", dans ton dossier de liens : les fichiers de ta médiathèque ne sont jamais touchés."
     : "Sans liens, le torrent seede directement les fichiers de ta médiathèque : rien n'est copié ni déplacé. Si tu le retires un jour de ton client, garde les fichiers : « avec ses fichiers » effacerait ceux de ta médiathèque. Pour ne jamais courir ce risque, active les liens dans Réglages.";
 
+  // qBittorrent ajoute « .!qB » aux fichiers incomplets : pendant la
+  // vérification, les fichiers de la médiathèque peuvent être renommés et
+  // Plex les croit supprimés (meptalon, 10/12/26).
+  const qbext = $("#lib-qbext");
+  qbext.textContent = d.qbExt
+    ? "qBittorrent ajoute « .!qB » aux fichiers incomplets : pendant la vérification d'un ajout, il peut renommer les fichiers de ta médiathèque, et Plex ou Jellyfin les croire supprimés. Avant d'ajouter, décoche dans qBittorrent : Outils ▸ Options ▸ Téléchargements ▸ « Ajouter l'extension .!qB aux fichiers incomplets »."
+    : "";
+  qbext.classList.toggle("hidden", !d.qbExt);
+
   const rows = d.rows || [];
   // Les releases « À compléter » se cochent aussi : sans elles ici, chaque
   // rafraîchissement les décochait (MiTor, 23/10/26). Une release ignorée ne

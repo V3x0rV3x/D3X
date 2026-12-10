@@ -458,6 +458,24 @@ func (c *Client) CategoryPath(ctx context.Context, name string) (string, error) 
 	return joinClientPath(pref.SavePath, dir), nil
 }
 
+// IncompleteExt : qBittorrent ajoute « .!qB » aux fichiers incomplets
+// (Options ▸ Téléchargements). Pendant la vérification d'un ajout sur des
+// fichiers déjà rangés, il peut les renommer ainsi : une médiathèque (Plex,
+// Jellyfin) les croit alors supprimés.
+func (c *Client) IncompleteExt(ctx context.Context) (bool, error) {
+	b, err := c.call(ctx, http.MethodGet, "/api/v2/app/preferences", nil, nil, "")
+	if err != nil {
+		return false, err
+	}
+	var pref struct {
+		Ext bool `json:"incomplete_files_ext"`
+	}
+	if err := json.Unmarshal(b, &pref); err != nil {
+		return false, fmt.Errorf("réglages de qBittorrent illisibles : %w", err)
+	}
+	return pref.Ext, nil
+}
+
 // absClientPath : chemin complet, à la manière de Linux ou de Windows.
 func absClientPath(p string) bool {
 	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) || (len(p) >= 2 && p[1] == ':')

@@ -128,3 +128,34 @@ func TestCategoryPath(t *testing.T) {
 		t.Error("chemin Linux")
 	}
 }
+
+// « .!qB » aux fichiers incomplets : lu dans les réglages de qBittorrent.
+func TestIncompleteExt(t *testing.T) {
+	prefs := `{"save_path":"/data","incomplete_files_ext":true}`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			io.WriteString(w, "Ok.")
+		case "/api/v2/app/version":
+			io.WriteString(w, "v5.1.0")
+		case "/api/v2/app/webapiVersion":
+			io.WriteString(w, "2.11.2")
+		case "/api/v2/app/preferences":
+			io.WriteString(w, prefs)
+		}
+	}))
+	defer s.Close()
+	c, _ := New(Options{URL: s.URL})
+	ctx := context.Background()
+	if on, err := c.IncompleteExt(ctx); err != nil || !on {
+		t.Errorf("cochée : %v (%v)", on, err)
+	}
+	prefs = `{"save_path":"/data","incomplete_files_ext":false}`
+	if on, err := c.IncompleteExt(ctx); err != nil || on {
+		t.Errorf("décochée : %v (%v)", on, err)
+	}
+	prefs = `{"save_path":"/data"}`
+	if on, err := c.IncompleteExt(ctx); err != nil || on {
+		t.Errorf("absente : %v (%v)", on, err)
+	}
+}
