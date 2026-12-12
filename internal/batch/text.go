@@ -265,6 +265,7 @@ var errorTexts = map[string]string{
 	"incomplete_file":         "un fichier n'est pas complet (des morceaux vides) : attends la fin du téléchargement dans ton client",
 	"team_reupload_forbidden": "cette team refuse les réuploads de ses releases",
 	"banned_tag":              "le groupe de cette release est refusé sur V3X",
+	"upload_blocked":          "tes envois sont suspendus par le staff de V3X (le motif est dans tes notifications sur le site)",
 	"team_reupload_ask":       "cette team demande son accord avant un réupload",
 	"duplicate":               "cette release est déjà sur V3X (même .torrent)",
 	"duplicate_removed":       "cette release a déjà été publiée puis retirée",
