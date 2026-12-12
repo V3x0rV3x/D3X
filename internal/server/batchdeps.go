@@ -234,7 +234,7 @@ func (d batchDeps) MediaInfo(ctx context.Context, req mediainfo.Request) (string
 // publishFields : les mêmes champs acceptés, et les mêmes ajoutés, que la
 // route /ui/pub/{id}/publish (ceux de la page d'upload du site, rien d'autre).
 func publishFields(in map[string]string) map[string]string {
-	allowed := map[string]bool{"categoryId": true, "description": true, "descriptionFormat": true, "title": true, "releaseName": true, "nfo": true, "language": true, "season": true, "tmdbUrl": true, "noTmdb": true, "anonymous": true, "exclusive": true, "teamRelease": true, "posterUrl": true, "creator": true, "virusTotalUrl": true}
+	allowed := map[string]bool{"categoryId": true, "description": true, "descriptionFormat": true, "title": true, "releaseName": true, "nfo": true, "language": true, "season": true, "tmdbUrl": true, "noTmdb": true, "anonymous": true, "exclusive": true, "teamRelease": true, "posterUrl": true, "creator": true, "virusTotalUrl": true, "customSources": true}
 	fields := map[string]string{"rightsDeclared": "true", "sessionId": "d3x-" + time.Now().UTC().Format("20060102")}
 	for k, v := range in {
 		if allowed[k] {

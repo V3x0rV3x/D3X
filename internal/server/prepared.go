@@ -90,6 +90,8 @@ var preparedKeys = map[string]bool{
 	"creator": true, "noTmdb": true, "virusTotalUrl": true, "teamRelease": true,
 	// Jaquette d'un jeu (1.1.21) : sans elle, le lot publiait le jeu sans affiche.
 	"posterUrl": true,
+	// Release modifiée : la release d'origine et ce qui a changé (1.1.73).
+	"customSources": true,
 }
 
 func (s *Server) batchPrepare(w http.ResponseWriter, r *http.Request) {

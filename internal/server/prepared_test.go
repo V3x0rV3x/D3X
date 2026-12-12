@@ -22,7 +22,7 @@ func TestPreparedForLot(t *testing.T) {
 
 	code, _, body := call(t, s, http.MethodPost, "/ui/batch/prepare", map[string]interface{}{
 		"path": path, "source": "local", "name": "Album - Titre [FLAC]", "summary": "Audio ▸ Musique · Titre (2020)",
-		"fields": map[string]string{"releaseName": "Album - Titre [FLAC 16bit-44.1kHz]", "categoryId": "42", "description": "[b]Fiche[/b]", "posterUrl": "https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg", "pirate": "x"},
+		"fields": map[string]string{"releaseName": "Album - Titre [FLAC 16bit-44.1kHz]", "categoryId": "42", "description": "[b]Fiche[/b]", "posterUrl": "https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg", "customSources": "Origine : Titre.2024.MULTi.1080p.WEB.H264-GROUPE", "pirate": "x"},
 	})
 	if code != http.StatusOK {
 		t.Fatalf("prepare : %d %s", code, body)
@@ -40,6 +40,10 @@ func TestPreparedForLot(t *testing.T) {
 	if f["posterUrl"] != "https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg" {
 		t.Fatalf("jaquette perdue : %v", f)
 	}
+	// La release d'origine d'une release modifiée aussi (1.1.73).
+	if f["customSources"] != "Origine : Titre.2024.MULTi.1080p.WEB.H264-GROUPE" {
+		t.Fatalf("release d'origine perdue : %v", f)
+	}
 	if _, bad := f["pirate"]; bad {
 		t.Fatal("un champ inconnu a été gardé")
 	}
@@ -52,5 +56,17 @@ func TestPreparedForLot(t *testing.T) {
 	}
 	if code, _, _ := call(t, s, http.MethodGet, q, nil); code != http.StatusNotFound {
 		t.Fatalf("fiche encore là après la remise en attente : %d", code)
+	}
+}
+
+// Publier et le Lot envoient à V3X la release d'origine d'une release
+// modifiée (customSources), et toujours rien d'inconnu.
+func TestPublishFieldsCustomSources(t *testing.T) {
+	f := publishFields(map[string]string{"categoryId": "7", "customSources": "Origine : X-GROUPE", "pirate": "x"})
+	if f["customSources"] != "Origine : X-GROUPE" || f["categoryId"] != "7" {
+		t.Fatalf("champs envoyés : %v", f)
+	}
+	if _, bad := f["pirate"]; bad {
+		t.Fatal("un champ inconnu est parti vers V3X")
 	}
 }

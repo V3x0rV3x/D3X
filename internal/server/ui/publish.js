@@ -446,6 +446,11 @@ async function restoreKept(path) {
   }
   $("#f-notmdb").checked = f.noTmdb === "true";
   put("#f-vt", "vt", f.virusTotalUrl);
+  if (f.customSources) {
+    $("#f-modified").checked = true;
+    $("#f-sources").value = f.customSources;
+    renderModified();
+  }
   const m = /themoviedb\.org\/(movie|tv|collection)\/(\d+)/.exec(f.tmdbUrl || "");
   if (m) pub.tmdb = { type: m[1], id: Number(m[2]), title: f.title || "", year: null, posterUrl: null };
   if (f.posterUrl) pub.keptPoster = f.posterUrl;
@@ -489,7 +494,7 @@ function resetForm() {
   pub.policy = null;
   $("#job-policy").classList.add("hidden");
   pub.dirty = {};
-  for (const id of ["#f-name", "#f-title", "#f-season", "#f-desc", "#f-nfo", "#f-vt", "#tmdb-q", "#game-q", "#book-q"]) $(id).value = "";
+  for (const id of ["#f-name", "#f-title", "#f-season", "#f-desc", "#f-nfo", "#f-vt", "#f-sources", "#tmdb-q", "#game-q", "#book-q"]) $(id).value = "";
   $("#game-results").replaceChildren();
   $("#game-picked").classList.add("hidden");
   $("#game-state").textContent = "";
@@ -500,6 +505,7 @@ function resetForm() {
   $("#versions").classList.add("hidden");
   $("#f-notmdb").checked = false;
   $("#f-team").checked = false;
+  $("#f-modified").checked = false;
   $("#f-root").value = "";
   fillLeaves("", "");
   $("#tmdb-results").replaceChildren();
@@ -1415,6 +1421,18 @@ function missing() {
   return out;
 }
 
+// Release modifiée (règle de V3X du 14/12/26) : pour un film ou une série, la
+// case ouvre le champ de la release d'origine. Le site l'affiche sur la fiche
+// (champ customSources de la page d'upload). Jamais compté dans « Il manque ».
+function modifiedOn() {
+  return isFilmSeries() && $("#f-modified").checked;
+}
+
+function renderModified() {
+  $("#modified-opt").classList.toggle("hidden", !isFilmSeries());
+  $("#modified-field").classList.toggle("hidden", !modifiedOn());
+}
+
 function renderBar() {
   const bar = $("#pub-bar");
   const j = pub.job;
@@ -1422,6 +1440,7 @@ function renderBar() {
   bar.classList.toggle("hidden", !show);
   if (j && j.seedOnly) $("#pub-form").classList.add("hidden"); // rien à publier : la release V3X part en seed
   $("#vt-field").classList.toggle("hidden", !needsVirusTotal() && !$("#f-vt").value.trim());
+  renderModified();
   if (!show) return;
   const miss = missing();
   const go = $("#pub-go");
@@ -1520,6 +1539,8 @@ function fields() {
   if ($("#f-notmdb").checked) f.noTmdb = "true";
   const vt = $("#f-vt").value.trim();
   if (vt) f.virusTotalUrl = vt;
+  const sources = $("#f-sources").value.trim();
+  if (modifiedOn() && sources) f.customSources = sources;
   if (pub.ctx && pub.ctx.user && pub.ctx.user.team) f.teamRelease = String($("#f-team").checked);
   return f;
 }
@@ -1539,6 +1560,7 @@ function askPublish() {
         : ["Œuvre", pub.tmdb ? pub.tmdb.title + (pub.tmdb.year ? " (" + pub.tmdb.year + ")" : "") : "aucune"],
     ["Taille", fmtSize(pub.job.total)],
     ["Visibilité", f.anonymous === "true" ? "anonyme" : "sous ton pseudo"],
+    ...(modifiedOn() ? [["Release modifiée", f.customSources ? f.customSources.split("\n")[0] : "release d'origine non renseignée"]] : []),
     ["Seed", "ajoutée à " + (multiClients() ? "« " + pub.job.clientName + " »" : "ton client") + (pub.job.links ? " par liens dans « " + pub.job.linksDir + " » (original dans « " + pub.job.clientDir + " »)" : " dans « " + pub.job.clientDir + " »")],
   ];
   for (const [k, v] of rows) dl.append(el("dt", null, k), el("dd", null, v));
@@ -1752,6 +1774,7 @@ function bindPublish() {
   });
   $("#f-leaf").addEventListener("change", () => { pub.dirty.category = true; loadFicheSoon(); renderBar(); });
   $("#f-vt").addEventListener("input", renderBar);
+  $("#f-modified").addEventListener("change", renderBar);
   $("#f-name").addEventListener("input", () => { pub.dirty.name = true; loadFicheSoon(); checkPolicySoon(); renderBar(); });
   for (const [id, key] of [["#f-title", "title"], ["#f-season", "season"], ["#f-nfo", "nfo"], ["#f-lang", "language"]]) {
     $(id).addEventListener("input", () => { pub.dirty[key] = true; renderBar(); });

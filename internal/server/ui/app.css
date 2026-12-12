@@ -335,6 +335,12 @@ input[type="text"], input[type="password"], #ssh-set input[type="number"], #f-ha
   border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px;
 }
 input[type="text"]:focus, input[type="password"]:focus, #ssh-set input[type="number"]:focus, #f-hashlimit:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+/* Champs à plusieurs lignes de la fiche (rapports VirusTotal, release d'origine). */
+.field > textarea {
+  display: block; width: 100%; font: 13px/1.45 var(--mono); color: var(--ink); background: var(--ground);
+  border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; resize: vertical;
+}
+.field > textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); vertical-align: -3px; }
 label.check { font-weight: 400; display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

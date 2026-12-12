@@ -324,6 +324,12 @@
         <div class="field span2 opts">
           <label class="check inline"><input type="checkbox" id="f-anon"> Upload anonyme</label>
           <label class="check inline hidden" id="team-opt"><input type="checkbox" id="f-team"> <span id="team-label">Release de ma team</span></label>
+          <label class="check inline hidden" id="modified-opt"><input type="checkbox" id="f-modified"> J'ai modifié cette release</label>
+        </div>
+        <div class="field span2 hidden" id="modified-field">
+          <label for="f-sources">Release d'origine et modifications</label>
+          <textarea id="f-sources" rows="3" maxlength="4000" spellcheck="false" autocomplete="off" placeholder="Origine : Titre.2024.MULTi.1080p.WEB.H264-GROUPE&#10;Ajouté : sous-titres français (d'où ils viennent)&#10;Retiré : …"></textarea>
+          <p class="hint">Pistes ou sous-titres ajoutés ou retirés, piste par défaut changée : donne le nom exact de la release d'origine et ce que tu as changé. C'est affiché sur la fiche V3X. <a href="https://v3x.club/wiki/nommer-release" target="_blank" rel="noopener">La règle</a></p>
         </div>
         <div class="field span2 hidden" id="vt-field">
           <label for="f-vt">Rapport VirusTotal</label>
