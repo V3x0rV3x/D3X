@@ -174,6 +174,7 @@ func NewWith(version string, cfg *config.Config, token string, port int, opts Op
 	s.mux.HandleFunc("GET /ui/rows/diag", s.rowDiag)
 	s.mux.HandleFunc("POST /ui/apply", s.apply)
 	s.mux.HandleFunc("POST /ui/remove", s.remove)
+	s.mux.HandleFunc("POST /ui/stale/remove", s.removeStale)
 	s.mux.HandleFunc("POST /ui/recheck", s.recheck)
 	s.mux.HandleFunc("GET /ui/history", s.history)
 	s.mux.HandleFunc("GET /ui/fs", s.browse)
@@ -709,7 +710,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) rows(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]interface{}{"version": s.engine.State().Version, "rows": s.engine.Rows()})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"version": s.engine.State().Version, "rows": s.engine.Rows(), "stale": s.engine.Stale()})
 }
 
 // rowDiag : le diagnostic d'une ligne de l'analyse, à copier pour le staff.
@@ -764,6 +765,24 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.engine.Remove(in.Key); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// removeStale : retire du client un torrent que V3X ne connaît plus (fiche
+// retirée, remplacée, archivée). Les fichiers restent.
+func (s *Server) removeStale(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Hash   string `json:"hash"`
+		Client string `json:"client"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in); err != nil || in.Hash == "" {
+		fail(w, http.StatusBadRequest, errors.New("torrent manquant"))
+		return
+	}
+	if err := s.engine.RemoveStale(in.Client, in.Hash); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}

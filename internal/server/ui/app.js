@@ -48,6 +48,14 @@ const ui = {
   hiddenTrackers: loadHiddenTrackers(),
   // Trackers de l'onglet ouvert (puces affichées), pour Tout afficher / Tout masquer.
   trackerHosts: [],
+  // États masqués dans les listes (YataReborn, forum V3X, 12/12/26), le temps
+  // de la visite : un filtre oublié ne cache rien à l'analyse suivante.
+  hiddenStates: new Set(),
+  // États de l'onglet ouvert (puces affichées), pour Tout afficher / Tout masquer.
+  stateLabels: [],
+  // Torrents du client que V3X ne connaît plus, et combien sont affichés.
+  stale: [],
+  staleShown: 200,
   state: null,
   rows: [],
   version: -1,
@@ -73,7 +81,7 @@ const ui = {
 function loadSort() {
   try {
     const v = JSON.parse(localStorage.getItem("d3x-cross-sort") || "null");
-    if (v && (v.col === "name" || v.col === "size") && (v.dir === 1 || v.dir === -1)) return v;
+    if (v && ["name", "size", "seeds", "state"].includes(v.col) && (v.dir === 1 || v.dir === -1)) return v;
   } catch (e) { /* rien */ }
   return { col: "", dir: 1 };
 }
@@ -1064,6 +1072,8 @@ async function loadRows() {
     const r = await api("/ui/rows");
     ui.version = r.version;
     ui.rows = r.rows || [];
+    ui.stale = r.stale || [];
+    renderStale();
     const keys = new Set(ui.rows.filter(canAdd).map((x) => x.key));
     for (const k of ui.selected) if (!keys.has(k)) ui.selected.delete(k);
     const picks = new Set(ui.rows.filter(canPick).map((x) => x.key));
@@ -1123,6 +1133,7 @@ function setOf(r) {
 // un mot précédé de « - » l'écarte. « 1080p MULTi -720p » ; vide = tout.
 function filterMatch(r) {
   if (!trackerShown(r)) return false;
+  if (ui.hiddenStates.size && ui.hiddenStates.has(stateOf(r)[0])) return false;
   const words = ui.filter.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const name = (r.name + " " + (r.match && r.match.name ? r.match.name : "")).toLowerCase();
@@ -1198,6 +1209,143 @@ function renderTrackers(list) {
     b.append(el("span", "dot"), el("span", "txt", h), el("span", "n", String(n.get(h))));
     b.addEventListener("click", () => toggleTracker(h));
     chips.append(b);
+  }
+}
+
+// État affiché d'une ligne : le libellé de sa pastille et sa couleur. Sert à
+// la colonne, à son tri et au filtre par état.
+function stateOf(r) {
+  if (r.status === "renamed" && r.canAdd) return ["À ajouter sous tes noms", "add"];
+  if (r.status === "same_video" && r.canAdd) return ["À poser sur ta copie", "add"]; // même vidéo, autre forme (1.1.71)
+  if (r.status === "same_video" && r.match && r.match.kind === "same_file") return ["Même fichier sur V3X", ""]; // image disque d'un jeu, même nom de release (1.1.25)
+  // Torrent V3X arrêté dans le client : ne seede pas (Encrypted_Shards, 1.1.45).
+  if (r.idle && (r.status === "on_v3x" || r.status === "in_client")) return ["À l'arrêt", "warn"];
+  return STATUS[r.status] || [r.status, ""];
+}
+
+function toggleState(label) {
+  if (ui.hiddenStates.has(label)) ui.hiddenStates.delete(label);
+  else ui.hiddenStates.add(label);
+  statesChanged();
+}
+
+function setAllStates(hidden) {
+  for (const l of ui.stateLabels) {
+    if (hidden) ui.hiddenStates.add(l);
+    else ui.hiddenStates.delete(l);
+  }
+  statesChanged();
+}
+
+function statesChanged() {
+  // Comme les autres filtres : ce qui est caché ne reste pas coché.
+  for (const r of ui.rows) {
+    if (filterMatch(r)) continue;
+    ui.selected.delete(r.key);
+    ui.picked.delete(r.key);
+  }
+  ui.shown = PAGE;
+  renderRows();
+}
+
+// Puces des états de l'onglet ouvert, avec le nombre de releases de chacun :
+// un clic masque ou réaffiche ses releases (pour n'en garder qu'un, « Tout
+// masquer » puis un clic sur le sien). Affichées dès que l'onglet a deux
+// états, ou un état masqué.
+function renderStates(list) {
+  const n = new Map();
+  for (const r of list) {
+    const l = stateOf(r)[0];
+    n.set(l, (n.get(l) || 0) + 1);
+  }
+  const labels = [...n.keys()].sort((a, b) => n.get(b) - n.get(a) || a.localeCompare(b, "fr"));
+  ui.stateLabels = labels;
+  const box = $("#state-filter");
+  const show = labels.length > 1 || labels.some((l) => ui.hiddenStates.has(l));
+  box.classList.toggle("hidden", !show);
+  const chips = $("#state-chips");
+  chips.replaceChildren();
+  if (!show) return;
+  for (const l of labels) {
+    const off = ui.hiddenStates.has(l);
+    const b = el("button", "chip" + (off ? " off" : " ok"));
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(!off));
+    b.title = off ? "Réafficher les releases dans cet état" : "Masquer les releases dans cet état";
+    b.append(el("span", "dot"), el("span", "txt", l), el("span", "n", String(n.get(l))));
+    b.addEventListener("click", () => toggleState(l));
+    chips.append(b);
+  }
+}
+
+// Torrents du client que V3X ne connaît plus : sa fiche a été retirée,
+// remplacée ou archivée (YataReborn, forum V3X, 11/12/26). Une liste repliée
+// au-dessus des onglets, avec le retrait du client quand le torrent
+// n'annonce qu'à V3X.
+function renderStale() {
+  const box = $("#stale");
+  const n = ui.stale.length;
+  box.classList.toggle("hidden", !n);
+  if (!n) return;
+  $("#stale-n").textContent = String(n);
+  $("#stale-title").textContent = plural(n, "torrent de ton client n'est plus sur V3X", "torrents de ton client ne sont plus sur V3X");
+  const tbody = $("#stale-tbody");
+  tbody.replaceChildren();
+  for (const t of ui.stale.slice(0, ui.staleShown)) {
+    const tr = el("tr");
+    const tdN = el("td");
+    const name = el("div", "name", t.name);
+    if (multiClients() && t.clientName) name.append(el("span", "ctag", t.clientName));
+    tdN.append(name);
+    const why = el("div", "sub", t.why.charAt(0).toUpperCase() + t.why.slice(1) + ".");
+    if (t.currentId && UUID.test(t.currentId)) {
+      const a = el("a", null, t.currentName || "voir la fiche");
+      a.href = "https://v3x.club/torrents/" + t.currentId;
+      a.target = "_blank";
+      a.rel = "noopener";
+      why.append(" Le même contenu est en ligne sous une autre fiche : ", a, ".");
+    }
+    tdN.append(why);
+    tr.append(tdN, el("td", "num", fmtSize(t.size)));
+    const tdA = el("td");
+    if (t.others && t.others.length) {
+      tdA.append(el("div", "sub", "Annonce aussi à " + t.others.join(", ") + " : D3X ne le retire pas. Enlève seulement l'adresse de V3X de ce torrent dans ton client."));
+    } else {
+      const b = el("button", "btn small", "Retirer du client");
+      b.type = "button";
+      b.title = "Retire ce torrent de ton client. Tes fichiers ne sont pas touchés.";
+      b.addEventListener("click", () => removeStale(t, b));
+      tdA.append(b);
+    }
+    tr.append(tdA);
+    tbody.append(tr);
+  }
+  const more = $("#stale-more");
+  const left = n - ui.staleShown;
+  more.classList.toggle("hidden", left <= 0);
+  more.replaceChildren();
+  if (left > 0) {
+    const b = el("button", "linkish", "Afficher les " + left + " " + plural(left, "autre", "autres"));
+    b.type = "button";
+    b.addEventListener("click", () => {
+      ui.staleShown = n;
+      renderStale();
+    });
+    more.append(b);
+  }
+}
+
+async function removeStale(t, btn) {
+  btn.disabled = true;
+  try {
+    await api("/ui/stale/remove", { hash: t.hash, client: t.client });
+    ui.stale = ui.stale.filter((x) => !(x.hash === t.hash && x.client === t.client));
+    renderStale();
+    toast("Retiré de ton client, fichiers intacts.", "ok");
+    poll();
+  } catch (e) {
+    btn.disabled = false;
+    if (e.message !== "session") toast(e.message, "bad");
   }
 }
 
@@ -1510,6 +1658,7 @@ function renderRows() {
   $("#f-show-masked").checked = ui.showMasked;
   $("#mask-n").textContent = "(" + nMasked + ")";
   renderTrackers(list);
+  renderStates(list);
   list = list.filter(filterMatch);
   $("#f-text-n").textContent = list.length < before || ui.filter.trim() ? list.length + " sur " + before : "";
   const ignLine = $("#ign-line");
@@ -1541,7 +1690,14 @@ function renderRows() {
     list = list.map((r, i) => [r, rank(r), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map((x) => x[0]);
   }
   if (ui.sort.col) {
-    const key = ui.sort.col === "size" ? (r) => (r.match ? r.match.size : r.size) || 0 : (r) => (r.name || "").toLowerCase();
+    // État : dans l'ordre alphabétique des libellés (accents compris).
+    const stateRank = new Map([...new Set(list.map((r) => stateOf(r)[0]))].sort((a, b) => a.localeCompare(b, "fr")).map((l, i) => [l, i]));
+    const keys = {
+      size: (r) => (r.match ? r.match.size : r.size) || 0,
+      seeds: (r) => (r.match ? r.match.seeders : -1),
+      state: (r) => stateRank.get(stateOf(r)[0]),
+    };
+    const key = keys[ui.sort.col] || ((r) => (r.name || "").toLowerCase());
     const d = ui.sort.dir;
     list = list.map((r, i) => [r, key(r), i]).sort((a, b) => (a[1] < b[1] ? -d : a[1] > b[1] ? d : a[2] - b[2])).map((x) => x[0]);
   }
@@ -1676,15 +1832,7 @@ function rowEl(r) {
 
   const tdE = el("td");
   const box = el("div", "state");
-  const [label, kind] = r.status === "renamed" && r.canAdd
-    ? ["À ajouter sous tes noms", "add"]
-    : r.status === "same_video" && r.canAdd
-      ? ["À poser sur ta copie", "add"] // même vidéo, autre forme (1.1.71)
-      : r.status === "same_video" && r.match && r.match.kind === "same_file"
-        ? ["Même fichier sur V3X", ""] // image disque d'un jeu, même nom de release (1.1.25)
-        : r.idle && (r.status === "on_v3x" || r.status === "in_client")
-          ? ["À l'arrêt", "warn"] // torrent V3X arrêté dans le client : ne seede pas (Encrypted_Shards, 1.1.45)
-          : STATUS[r.status] || [r.status, ""];
+  const [label, kind] = stateOf(r);
   box.append(el("span", "pill " + kind, label));
   if (r.status === "checking" && r.progress > 0) {
     const bar = el("div", "mini");
@@ -2027,8 +2175,9 @@ async function boot() {
     const r = ui.rows.find((x) => ui.picked.has(x.key));
     if (r) publishRow(r, $("#pick-publish"));
   });
-  // Tri : 1er clic (taille : la plus grosse d'abord), 2e clic dans l'autre
-  // sens, 3e clic retour à l'ordre de l'onglet.
+  // Tri : 1er clic (taille : la plus grosse d'abord ; « Sur V3X » : la moins
+  // seedée d'abord), 2e clic dans l'autre sens, 3e clic retour à l'ordre de
+  // l'onglet.
   for (const b of document.querySelectorAll("#view-cross .th-sort")) {
     b.addEventListener("click", () => {
       const col = b.dataset.sort;
@@ -2051,6 +2200,8 @@ async function boot() {
   });
   $("#tr-all").addEventListener("click", () => setAllTrackers(false));
   $("#tr-none").addEventListener("click", () => setAllTrackers(true));
+  $("#st-all").addEventListener("click", () => setAllStates(false));
+  $("#st-none").addEventListener("click", () => setAllStates(true));
   $("#f-text").addEventListener("input", (ev) => {
     ui.filter = ev.target.value;
     // Ce que le filtre cache ne reste pas coché : « Tout cocher » puis

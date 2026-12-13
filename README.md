@@ -43,9 +43,13 @@ L'analyse range tes releases en onglets :
 
 Au-dessus de la liste, **Filtrer** ne garde que les releases dont le nom contient tous tes mots ; un mot précédé de « - » les écarte (`1080p MULTi -720p`, ou le tag d'une team). « Tout cocher » ne prend que ce qui est affiché.
 
-**Trier** : un clic sur l'en-tête « Release » trie l'onglet affiché par nom, un clic sur « Taille » par taille (la plus grosse d'abord) ; un second clic inverse le sens (la flèche le montre), un troisième rend l'ordre de l'onglet (demandes primées, relais et releases mortes en tête). Le choix reste sur l'appareil.
+**Trier** : un clic sur l'en-tête « Release » trie l'onglet affiché par nom, un clic sur « Taille » par taille (la plus grosse d'abord), sur « Sur V3X » par nombre de sources (la moins seedée d'abord), sur « État » par état ; un second clic inverse le sens (la flèche le montre), un troisième rend l'ordre de l'onglet (demandes primées, relais et releases mortes en tête). Le choix reste sur l'appareil.
 
 Dès qu'un onglet contient des releases de plusieurs trackers, une ligne **Trackers** les liste avec leur nombre de releases : un clic masque celles d'un tracker (par exemple un tracker étranger dont tu ne publieras rien sur V3X), un autre clic les réaffiche. « Tout masquer » puis un clic sur un tracker n'affiche que le sien ; « Tout afficher » remet tout. Une release seedée aussi sur un tracker affiché reste visible. Le choix reste sur l'appareil.
+
+De la même façon, dès qu'un onglet contient des releases dans plusieurs états, une ligne **États** les liste avec leur nombre : un clic masque un état, un autre le réaffiche, et « Tout masquer » puis un clic n'affiche que celui-là (retrouver les torrents **À l'arrêt** parmi mille « Déjà en seed », par exemple). Ce filtre-là ne dure que le temps de la visite.
+
+**Plus sur V3X** : à chaque analyse, D3X demande à V3X si les torrents de ton client qui annoncent chez lui y sont toujours. Ceux dont la fiche a été retirée, remplacée ou archivée ont leur tracker en erreur dans ton client et ne seedent plus pour V3X : D3X les liste au-dessus des onglets, avec la raison, et la fiche en ligne du même contenu quand il y en a une. « Retirer du client » enlève le torrent sans toucher à tes fichiers ; il n'est proposé que pour un torrent qui n'annonce qu'à V3X. Leur contenu, lui, est reclassé comme le reste : à ajouter si une autre fiche l'a repris, « Pas sur V3X » s'il est libre au réupload. Seuls les info-hash de torrents qui annoncent déjà à V3X sont envoyés, jamais ceux d'un autre tracker.
 
 Une release classée d'une façon qui te surprend : **Diagnostic** affiche ce que D3X en sait (nom, fichiers et tailles, ce qu'il en a conclu), sans info-hash ni chemin sur ton disque, prêt à copier pour le staff.
 

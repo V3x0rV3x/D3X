@@ -250,6 +250,9 @@ type Engine struct {
 	// autoTMM : le réglage « gestion automatique » de qBittorrent (voir
 	// config.AutoTMM), relu à chaque tour de surveillance.
 	autoTMM bool
+	// stale : les torrents du client que le tracker de V3X refuse (voir
+	// stale.go), relevés à chaque analyse.
+	stale []Stale
 }
 
 // New crée le moteur et reprend la surveillance des ajouts en cours.
@@ -356,6 +359,17 @@ func (e *Engine) Stop() {
 	e.queue = nil
 }
 
+// addWarn ajoute un avertissement à l'analyse en cours.
+func (e *Engine) addWarn(msg string) {
+	e.mu.Lock()
+	if e.scan.Warn != "" {
+		e.scan.Warn += " ; " + msg
+	} else {
+		e.scan.Warn = msg
+	}
+	e.mu.Unlock()
+}
+
 func (e *Engine) setProgress(phase string, done, total int, detail string) {
 	e.mu.Lock()
 	e.scan.Phase, e.scan.Done, e.scan.Total, e.scan.Detail = phase, done, total, detail
@@ -389,6 +403,29 @@ func (e *Engine) runScan(ctx context.Context) error {
 	e.mu.Lock()
 	e.scan.Warn = DownText(down)
 	e.mu.Unlock()
+
+	// V3X limite les appels : l'attente se voit dans la page.
+	retry := &v3x.Retry{OnWait: func(d time.Duration) {
+		e.mu.Lock()
+		if d > 0 {
+			e.scan.Detail = fmt.Sprintf("V3X limite les appels, reprise dans %d s", int(d.Round(time.Second)/time.Second))
+		} else {
+			e.scan.Detail = ""
+		}
+		e.mu.Unlock()
+	}}
+
+	// Les torrents qui annoncent à V3X alors que le tracker ne les connaît
+	// plus (fiche retirée, remplacée, archivée) : listés à part, et plus
+	// comptés comme « Seedé pour V3X ». Si le site ne répond pas, l'analyse
+	// continue sans cette liste et le dit.
+	stale, dead, serr := findStale(ctx, env.V3X, retry, lists)
+	if ctx.Err() != nil {
+		return errors.New("analyse arrêtée")
+	}
+	if serr != nil {
+		e.addWarn("torrents retirés de V3X non vérifiés : " + serr.Error())
+	}
 
 	// Toutes les listes fusionnées. Ce qui est déjà dans l'un des clients
 	// (info-hash connu) n'est jamais proposé à l'ajout.
@@ -429,7 +466,7 @@ func (e *Engine) runScan(ctx context.Context) error {
 			}
 			g.copies = append(g.copies, t)
 			for _, h := range t.Trackers {
-				if isV3XHost(h) {
+				if isV3XHost(h) && !dead[staleKey(l.Target.ID, t.Hash)] {
 					g.onV3X = true
 					g.v3xOn = g.v3xOn || !t.Stopped
 				}
@@ -548,15 +585,6 @@ func (e *Engine) runScan(ctx context.Context) error {
 	}
 
 	// Comparaison au catalogue, 500 empreintes par appel.
-	retry := &v3x.Retry{OnWait: func(d time.Duration) {
-		e.mu.Lock()
-		if d > 0 {
-			e.scan.Detail = fmt.Sprintf("V3X limite les appels, reprise dans %d s", int(d.Round(time.Second)/time.Second))
-		} else {
-			e.scan.Detail = ""
-		}
-		e.mu.Unlock()
-	}}
 	for i := 0; i < len(items); i += v3x.MatchBatchSize {
 		end := i + v3x.MatchBatchSize
 		if end > len(items) {
@@ -687,6 +715,7 @@ func (e *Engine) runScan(ctx context.Context) error {
 
 	e.mu.Lock()
 	e.rows = rows
+	e.stale = stale
 	e.touch()
 	e.mu.Unlock()
 	return nil

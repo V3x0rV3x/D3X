@@ -2,9 +2,11 @@ package v3x
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -122,6 +124,52 @@ func (c *Client) MatchFiles(ctx context.Context, r *Retry, sizes []int64) (map[i
 	for k, v := range out.Matches {
 		if n, err := strconv.ParseInt(k, 10, 64); err == nil {
 			res[n] = v
+		}
+	}
+	return res, nil
+}
+
+// Unregistered : un torrent que le tracker de V3X refuse (« unregistered ») :
+// sa fiche a été retirée, remplacée ou archivée, ou V3X ne connaît pas ce
+// hash (Status « unknown »). Reason n'est donnée qu'à l'uploadeur de la fiche
+// (Own). Inactive : retirée pour inactivité, donc libre au réupload. Current :
+// la fiche en ligne du même contenu, s'il y en a une.
+type Unregistered struct {
+	Hash     string `json:"hash"`
+	Status   string `json:"status"` // removed, trumped, archived, unknown
+	Name     string `json:"name,omitempty"`
+	Own      bool   `json:"own,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Inactive bool   `json:"inactive,omitempty"`
+	Current  *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"current,omitempty"`
+}
+
+// UnregisteredSize : au plus 2000 info-hash par appel.
+const UnregisteredSize = 2000
+
+// Unregistered demande à V3X lesquels de ces info-hash son tracker refuse.
+// Seuls ceux de torrents qui annoncent déjà à V3X sont envoyés : rien que le
+// tracker ne reçoive pas à chaque annonce. Un site qui ne connaît pas encore
+// cette route (404) ne répond rien, sans erreur.
+func (c *Client) Unregistered(ctx context.Context, r *Retry, hashes []string) (map[string]*Unregistered, error) {
+	var out struct {
+		Gone []*Unregistered `json:"gone"`
+	}
+	err := c.doJSON(ctx, r, http.MethodPost, "/api/d3x/registered", map[string]interface{}{"hashes": hashes}, &out)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	res := make(map[string]*Unregistered, len(out.Gone))
+	for _, g := range out.Gone {
+		if g != nil && g.Hash != "" {
+			res[strings.ToLower(g.Hash)] = g
 		}
 	}
 	return res, nil

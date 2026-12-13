@@ -74,6 +74,18 @@
     <div class="notice bad hidden" id="scan-error"></div>
     <div class="notice warn hidden" id="scan-warn"></div>
 
+    <details class="card stale hidden" id="stale">
+      <summary><span class="pill warn" id="stale-n"></span><span id="stale-title"></span></summary>
+      <p class="small muted">Ces torrents annoncent encore à V3X alors que leur fiche n'y est plus : leur tracker est en erreur dans ton client, et ils ne seedent plus pour V3X. « Retirer du client » enlève le torrent, jamais tes fichiers.</p>
+      <div class="table-wrap">
+        <table class="rows">
+          <thead><tr><th>Torrent</th><th class="num">Taille</th><th></th></tr></thead>
+          <tbody id="stale-tbody"></tbody>
+        </table>
+      </div>
+      <p class="more hidden" id="stale-more"></p>
+    </details>
+
     <div class="tabs hidden" id="tabs" role="tablist"></div>
     <div class="list-filter hidden" id="list-filter">
       <input type="text" id="f-text" spellcheck="false" autocomplete="off" aria-label="Filtrer la liste" placeholder="Filtrer : 1080p MULTi -720p (un « - » devant un mot l'écarte)">
@@ -83,6 +95,11 @@
       <span class="small muted">Trackers (un clic masque ou réaffiche) :</span>
       <span class="tracker-chips" id="tracker-chips"></span>
       <span class="small"><button type="button" class="linkish" id="tr-all">Tout afficher</button> · <button type="button" class="linkish" id="tr-none">Tout masquer</button></span>
+    </div>
+    <div class="tracker-filter hidden" id="state-filter">
+      <span class="small muted">États (un clic masque ou réaffiche) :</span>
+      <span class="tracker-chips" id="state-chips"></span>
+      <span class="small"><button type="button" class="linkish" id="st-all">Tout afficher</button> · <button type="button" class="linkish" id="st-none">Tout masquer</button></span>
     </div>
     <label class="check small hidden" id="none-filter"><input type="checkbox" id="f-hide-forbidden"> Masquer les releases des teams qui interdisent le réupload</label>
     <p class="small muted hidden" id="ign-line"><span id="ign-text"></span> <button type="button" class="linkish" id="ign-toggle"></button></p>
@@ -95,8 +112,8 @@
             <th class="c-check"><input type="checkbox" id="check-all" aria-label="Tout cocher"></th>
             <th><button type="button" class="th-sort" data-sort="name" title="Trier par nom">Release<span class="sort-ind"></span></button></th>
             <th class="num"><button type="button" class="th-sort" data-sort="size" title="Trier par taille">Taille<span class="sort-ind"></span></button></th>
-            <th class="num" title="Sources et clients sur V3X">Sur V3X</th>
-            <th>État</th>
+            <th class="num"><button type="button" class="th-sort" data-sort="seeds" title="Trier par nombre de sources sur V3X (sources et clients)">Sur V3X<span class="sort-ind"></span></button></th>
+            <th><button type="button" class="th-sort" data-sort="state" title="Trier par état">État<span class="sort-ind"></span></button></th>
           </tr>
         </thead>
         <tbody id="tbody"></tbody>

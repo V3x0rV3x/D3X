@@ -169,6 +169,29 @@ func TestDemo(t *testing.T) {
 	)
 	client[strings.ToLower(pm.InfoHash)] = &entry{Torrent: qbit.Torrent{Hash: strings.ToLower(pm.InfoHash), Name: "Deja.Seede.Pour.V3X.2020.1080p-DEMO", SavePath: "/data/v3x", ContentPath: "/data/v3x/Deja.Seede.Pour.V3X.2020.1080p-DEMO", Progress: 1, State: "stalledUP", Size: pm.Total, TotalSize: pm.Total, MagnetURI: "magnet:?xt=urn:btih:x&tr=https%3A%2F%2Fannounce.v3x.club%2Fpk%2Fannounce"}, raw: mine}
 
+	// D3X_DEMO_STALE=1 : trois torrents qui annoncent encore à V3X alors que
+	// leur fiche n'y est plus (retirée et republiée, remplacée, retirée pour
+	// inactivité), pour voir la liste « plus sur V3X » de l'analyse.
+	gone := []map[string]interface{}{}
+	if os.Getenv("D3X_DEMO_STALE") != "" {
+		for i, g := range []struct {
+			name   string
+			tr     string
+			status map[string]interface{}
+		}{
+			{"Retiree.Puis.Republiee.2021.1080p.WEB-DEMO", "", map[string]interface{}{"status": "removed", "current": map[string]string{"id": "0000000e-0000-4000-8000-00000000000e", "name": "Retiree.Puis.Republiee.2021.MULTi.1080p.WEB-DEMO"}}},
+			{"Remplacee.Par.Mieux.2018.720p.WEB-DEMO", "&tr=https%3A%2F%2Ftracker.invalid%2Fannounce", map[string]interface{}{"status": "trumped"}},
+			{"Sans.Seeder.Depuis.Longtemps.2009.DVDRip-DEMO", "", map[string]interface{}{"status": "removed", "inactive": true}},
+		} {
+			raw := mk(g.name, map[string]int64{g.name + ".mkv": 900_000_000 + int64(i)*321_000_000}, "V3X")
+			p, _ := torrent.Parse(raw)
+			h := strings.ToLower(p.InfoHash)
+			client[h] = &entry{Torrent: qbit.Torrent{Hash: h, Name: g.name, SavePath: "/data/v3x", ContentPath: "/data/v3x/" + g.name, Progress: 1, State: "stalledUP", Size: p.Total, TotalSize: p.Total, MagnetURI: "magnet:?xt=urn:btih:x&tr=https%3A%2F%2Fannounce.v3x.club%2Fpk%2Fannounce" + g.tr}, raw: raw}
+			g.status["hash"], g.status["name"] = h, g.name
+			gone = append(gone, g.status)
+		}
+	}
+
 	// D3X_DEMO_CLIENTS=1 : trois clients, la seedbox (première des réglages),
 	// ce PC et un NAS éteint, pour les étiquettes, les pastilles et le
 	// bandeau « injoignable ». La seedbox prend une release sur trois (jamais
@@ -378,6 +401,8 @@ func TestDemo(t *testing.T) {
 				out = append(out, res)
 			}
 			json.NewEncoder(w).Encode(map[string]interface{}{"results": out, "reseedPrime": 2000})
+		case "/api/d3x/registered":
+			json.NewEncoder(w).Encode(map[string]interface{}{"gone": gone})
 		case "/api/d3x/match-files":
 			var in struct{ Sizes []int64 }
 			json.NewDecoder(r.Body).Decode(&in)
