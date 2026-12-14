@@ -116,6 +116,9 @@ type Row struct {
 	Detail   string     `json:"detail,omitempty"`
 	Match    *v3x.Match `json:"match,omitempty"`
 	Progress float64    `json:"progress,omitempty"`
+	// Last : la suite de la dernière demande d'ajout faite sur cette ligne
+	// (1.1.76), datée. Repart de zéro à chaque analyse : l'Historique garde tout.
+	Last *Attempt `json:"last,omitempty"`
 	// CanAdd : ligne « noms différents » ajoutable (le client sait renommer),
 	// ou « même vidéo » à poser sur ta copie (1.1.71).
 	CanAdd bool `json:"canAdd,omitempty"`

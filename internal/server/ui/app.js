@@ -105,6 +105,63 @@ function fmtSize(n) {
 
 function plural(n, one, many) { return n > 1 ? many : one; }
 
+// Suite de la dernière demande d'ajout faite sur une ligne (1.1.76), datée et
+// dite en clair. Avant, une demande refusée avant d'atteindre le client
+// remettait la ligne « à ajouter » avec une ligne grise, et rien ne disait
+// qu'elle avait été tentée (fredthefrenchy, forum V3X, 7/12/26).
+const ATTEMPT = {
+  blocked: ["Non ajouté", "bad"],
+  failed: ["Laissé à l'arrêt", "bad"],
+  added: ["Ajouté à ton client", "ok"],
+  in_client: ["Déjà dans ton client", ""],
+};
+
+function attemptLine(r) {
+  const a = r.last;
+  if (!a || !ATTEMPT[a.outcome]) return null;
+  // Ajouté, puis suivi jusqu'au bout : la ligne dit déjà où il en est.
+  if (a.outcome === "added" && r.status !== "checking") return null;
+  const [label, kind] = ATTEMPT[a.outcome];
+  const d = el("div", "attempt" + (kind ? " " + kind : ""));
+  const t = el("time", null, new Date(a.at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }));
+  t.dateTime = a.at;
+  d.append(el("b", null, label), document.createTextNode(" à "), t);
+  if (a.detail) d.append(document.createTextNode(" : " + a.detail));
+  return d;
+}
+
+// Le détail de la ligne, sans redire ce que la suite de la demande dit déjà.
+function rowDetail(tdN, r) {
+  const att = attemptLine(r);
+  if (att) tdN.append(att);
+  if (r.detail && !(att && r.last.detail === r.detail)) tdN.append(el("div", "sub", r.detail));
+}
+
+// Une fois la file vide, un seul message dit ce qui est entré dans le client
+// et ce qui n'y est pas entré, avec la raison : « mise en file » ne suffisait
+// pas quand la demande était refusée juste après. `asked` : les lignes de la
+// dernière demande ; renvoie true quand le compte est rendu.
+function reportAttempts(rows, asked) {
+  if (!asked || !asked.size) return false;
+  const mine = rows.filter((r) => asked.has(r.key));
+  if (mine.some((r) => r.status === "queued")) return false;
+  const of = (o) => mine.filter((r) => r.last && r.last.outcome === o);
+  const no = [...of("blocked"), ...of("failed")];
+  const added = of("added").length;
+  if (no.length) {
+    // La raison peut être longue (un dossier à déclarer, avec son chemin) : le
+    // message en donne le début, la ligne la donne en entier.
+    const d = no[0].last.detail || "";
+    const why = d ? " : " + (d.length > 150 ? d.slice(0, 147) + "…" : d) : "";
+    const where = no.length > 1 ? " La raison est sur chaque ligne." : d.length > 150 ? " La raison complète est sur la ligne." : "";
+    const ok = added ? added + " " + plural(added, "ajoutée", "ajoutées") + ". " : "";
+    toast(ok + no.length + " " + plural(no.length, "release non ajoutée", "releases non ajoutées") + why + (why.endsWith(".") || why.endsWith("…") || !why ? "" : ".") + where, "bad");
+  } else if (added) {
+    toast(added + " " + plural(added, "release ajoutée", "releases ajoutées") + " à ton client, à l'arrêt : il vérifie les fichiers.", "ok");
+  }
+  return true;
+}
+
 function toast(msg, kind) {
   const t = el("div", "toast" + (kind ? " " + kind : ""), msg);
   $("#toasts").append(t);
@@ -1077,6 +1134,7 @@ async function loadRows() {
     const r = await api("/ui/rows");
     ui.version = r.version;
     ui.rows = r.rows || [];
+    if (reportAttempts(ui.rows, ui.asked)) ui.asked = null;
     ui.stale = r.stale || [];
     renderStale();
     const keys = new Set(ui.rows.filter(canAdd).map((x) => x.key));
@@ -1794,7 +1852,7 @@ function rowEl(r) {
   }
   tdN.append(name);
   if (m && m.name !== r.name) tdN.append(el("div", "sub", "Dans ton client : " + r.name));
-  if (r.detail) tdN.append(el("div", "sub", r.detail));
+  rowDetail(tdN, r);
   // De quoi retrouver ce torrent dans le client : l'info-hash de la fiche
   // V3X, et les trackers qu'il annonce (affichés ici seulement, jamais copiés
   // dans le diagnostic).
@@ -1992,6 +2050,7 @@ async function applySelected() {
   btn.disabled = true;
   try {
     const r = await api("/ui/apply", { keys });
+    ui.asked = new Set(keys);
     ui.selected.clear();
     toast(r.queued + " " + plural(r.queued, "release mise", "releases mises") + " en file. Ton client les vérifie une par une.", "ok");
     poll();
@@ -2028,7 +2087,28 @@ async function removeRow(r, btn) {
 
 // ---------- historique ----------
 
-const KIND = { crossseed: "En seed", crossseed_failed: "Laissé à l'arrêt", removed: "Retiré" };
+// Chaque type d'événement dit en clair ce qui s'est passé : un type sans
+// libellé s'affichait tel quel (« batch_duplicate »).
+const KIND = {
+  crossseed: "En seed",
+  crossseed_failed: "Laissé à l'arrêt",
+  crossseed_added: "Ajouté, en vérification",
+  crossseed_blocked: "Non ajouté",
+  crossseed_inclient: "Déjà dans le client",
+  removed: "Retiré",
+  gone: "Plus sur V3X",
+  library: "Médiathèque",
+  published: "Publié",
+  batch_ready: "Lot : prêt",
+  batch_review: "Lot : à revoir",
+  batch_simulated: "Lot : simulé",
+  batch_duplicate: "Lot : doublon",
+  batch_ignored: "Lot : ignoré",
+  batch_unignored: "Lot : réaffiché",
+  batch_error: "Lot : erreur",
+  batch_reset: "Lot : remis à zéro",
+};
+const KIND_TONE = { crossseed: "ok", published: "ok", crossseed_failed: "bad", crossseed_blocked: "bad", batch_error: "bad" };
 
 async function loadHistory() {
   const ul = $("#history");
@@ -2043,7 +2123,7 @@ async function loadHistory() {
       const li = el("li");
       const t = el("time", null, new Date(e.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }));
       t.dateTime = e.at;
-      li.append(t, el("span", "pill " + (e.kind === "crossseed" ? "ok" : e.kind === "crossseed_failed" ? "bad" : ""), KIND[e.kind] || e.kind));
+      li.append(t, el("span", "pill " + (KIND_TONE[e.kind] || ""), KIND[e.kind] || e.kind));
       const w = el("div", "what");
       if (e.id && UUID.test(e.id)) {
         const a = el("a", null, e.name);

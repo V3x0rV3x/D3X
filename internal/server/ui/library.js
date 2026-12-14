@@ -78,6 +78,7 @@ function libToggleIgnored(r) {
 async function libLoad() {
   try {
     libView.data = await api("/ui/library");
+    if (reportAttempts(libView.data.rows || [], libView.asked)) libView.asked = null;
     libRender();
   } catch (e) {
     if (e.message !== "session") toast(e.message, "bad");
@@ -329,7 +330,7 @@ function libRow(r) {
   } else name.textContent = r.name;
   tdN.append(name);
   if (r.folder) tdN.append(el("div", "sub", "Dans ta médiathèque : " + r.folder + (r.files > 1 ? " · " + r.files + " fichiers" : "")));
-  if (r.detail) tdN.append(el("div", "sub", r.detail));
+  rowDetail(tdN, r);
   if (r.missing && r.missing.length) {
     const m = el("div", "sub", "Manque : " + r.missing.slice(0, 3).map((x) => x.split("/").pop()).join(", ") + (r.missing.length > 3 ? "…" : ""));
     tdN.append(m);
@@ -410,6 +411,7 @@ async function libApply() {
   $("#lib-apply").disabled = true;
   try {
     const r = await api("/ui/library/apply", { keys });
+    libView.asked = new Set(keys);
     libView.selected.clear();
     toast(r.queued + " " + plural(r.queued, "release mise", "releases mises") + " en file. Ton client les vérifie une par une" + (libView.tab === "partial" ? ", puis télécharge les petits fichiers manquants." : "."), "ok");
     await libLoad();

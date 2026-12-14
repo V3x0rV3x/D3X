@@ -46,7 +46,7 @@ func (e *Engine) Apply(keys []string) (int, error) {
 		if st := e.statusOf(r); st != StAdd && !((st == StRenamed || st == StSameVideo) && r.CanAdd) {
 			continue
 		}
-		r.Status = StQueued
+		r.Status, r.Last = StQueued, nil
 		e.queue = append(e.queue, k)
 		queued[k] = true
 		n++
@@ -98,10 +98,15 @@ func (e *Engine) runQueue(ctx context.Context) {
 		e.mu.Unlock()
 
 		status, detail := e.addOne(ctx, &row)
+		id := ""
+		if row.Match != nil {
+			id = row.Match.ID
+		}
+		last := noteAttempt(row.Name, id, status, detail)
 
 		e.mu.Lock()
 		if cur := e.rows[k]; cur != nil {
-			cur.Status, cur.Detail = status, detail
+			cur.Status, cur.Detail, cur.Last = status, detail, last
 		}
 		e.batchOK++
 		e.touch()

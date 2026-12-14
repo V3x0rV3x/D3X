@@ -67,6 +67,9 @@ type LibRow struct {
 	MissBytes int64      `json:"missBytes,omitempty"`
 	Progress  float64    `json:"progress,omitempty"`
 	Match     *v3x.Match `json:"match"`
+	// Last : la suite de la dernière demande d'ajout faite sur cette ligne
+	// (1.1.76), datée. Repart de zéro à chaque analyse : l'Historique garde tout.
+	Last *Attempt `json:"last,omitempty"`
 
 	raw   []byte
 	pairs []libPair
@@ -613,7 +616,7 @@ func (e *Engine) ApplyLibrary(keys []string) (int, error) {
 		if r == nil || (r.Status != StAdd && r.Status != StLibComplete) {
 			continue
 		}
-		r.Status, r.Detail = StQueued, ""
+		r.Status, r.Detail, r.Last = StQueued, "", nil
 		e.lib.queue = append(e.lib.queue, k)
 		n++
 	}
@@ -656,8 +659,13 @@ func (e *Engine) runLibQueue(ctx context.Context) {
 			continue
 		}
 		status, detail := e.addLibrary(ctx, r)
+		id := ""
+		if r.Match != nil {
+			id = r.Match.ID
+		}
+		last := noteAttempt(r.Name, id, status, detail)
 		e.mu.Lock()
-		r.Status, r.Detail = status, detail
+		r.Status, r.Detail, r.Last = status, detail, last
 		e.touch()
 		e.mu.Unlock()
 		select {

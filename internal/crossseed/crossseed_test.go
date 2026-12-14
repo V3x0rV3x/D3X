@@ -624,7 +624,19 @@ func TestMain(m *testing.M) {
 	watchEvery, downloadGap = 20*time.Millisecond, 0
 	recheckGap, endStable, missGrace = 100*time.Millisecond, 60*time.Millisecond, 150*time.Millisecond
 	failedEvery = 30 * time.Millisecond
-	os.Exit(m.Run())
+	// Filet : un test qui oublierait isolatedConfig n'écrit ni dans les vrais
+	// réglages ni dans le vrai Historique (chaque demande d'ajout y laisse une
+	// ligne depuis la 1.1.76).
+	tmp, err := os.MkdirTemp("", "d3x-crossseed-main-")
+	if err == nil {
+		os.Setenv("AppData", tmp)
+		os.Setenv("XDG_CONFIG_HOME", tmp)
+	}
+	code := m.Run()
+	if err == nil {
+		_ = os.RemoveAll(tmp)
+	}
+	os.Exit(code)
 }
 
 // Ajout laissé à l'arrêt puis retiré du client à la main : la ligne passe
