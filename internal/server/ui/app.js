@@ -38,6 +38,11 @@ const STATUS = {
   removed: ["Retiré du client", ""],
 };
 
+// Ligne « Déjà dans le client » dont le torrent annonce à un autre tracker.
+const ELSEWHERE = "Même torrent, autre tracker";
+const ELSEWHERE_TODO = "N'ajoute pas l'adresse de V3X à ce torrent : le même envoi serait compté par les deux trackers. Pour le seeder sur V3X, il faut un second client avec le seul .torrent de V3X ; sinon, laisse-le de côté.";
+const ELSEWHERE_HELP = "Ton client a déjà ce torrent, sous le même info-hash que la fiche V3X, mais il l'annonce à un autre tracker : il ne seede pas pour V3X. Un client ne garde qu'un torrent par info-hash, D3X ne peut donc pas ajouter celui de V3X à côté. " + ELSEWHERE_TODO;
+
 const PAGE = 400;
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -1218,6 +1223,9 @@ function stateOf(r) {
   if (r.status === "renamed" && r.canAdd) return ["À ajouter sous tes noms", "add"];
   if (r.status === "same_video" && r.canAdd) return ["À poser sur ta copie", "add"]; // même vidéo, autre forme (1.1.71)
   if (r.status === "same_video" && r.match && r.match.kind === "same_file") return ["Même fichier sur V3X", ""]; // image disque d'un jeu, même nom de release (1.1.25)
+  // Même info-hash que la fiche V3X, mais le torrent du client annonce à un
+  // autre tracker : il ne seede pas pour V3X (YataReborn, 1.1.75).
+  if (r.elsewhere && r.status === "in_client") return [ELSEWHERE, "warn"];
   // Torrent V3X arrêté dans le client : ne seede pas (Encrypted_Shards, 1.1.45).
   if (r.idle && (r.status === "on_v3x" || r.status === "in_client")) return ["À l'arrêt", "warn"];
   return STATUS[r.status] || [r.status, ""];
@@ -1787,6 +1795,14 @@ function rowEl(r) {
   tdN.append(name);
   if (m && m.name !== r.name) tdN.append(el("div", "sub", "Dans ton client : " + r.name));
   if (r.detail) tdN.append(el("div", "sub", r.detail));
+  // De quoi retrouver ce torrent dans le client : l'info-hash de la fiche
+  // V3X, et les trackers qu'il annonce (affichés ici seulement, jamais copiés
+  // dans le diagnostic).
+  if (r.elsewhere && r.status === "in_client" && m && m.infoHash) {
+    const hosts = (r.elsewhereOn || []).join(", ");
+    tdN.append(el("div", "sub", "Info-hash : " + String(m.infoHash).toLowerCase() + (hosts ? ". Il annonce à : " + hosts : "")));
+    tdN.append(el("div", "sub", ELSEWHERE_TODO));
+  }
   const rb = reanimBadges(r);
   if (rb.length) {
     const box = el("div", "reqs");
@@ -1833,7 +1849,9 @@ function rowEl(r) {
   const tdE = el("td");
   const box = el("div", "state");
   const [label, kind] = stateOf(r);
-  box.append(el("span", "pill " + kind, label));
+  const pill = el("span", "pill " + kind, label);
+  if (label === ELSEWHERE) pill.title = ELSEWHERE_HELP;
+  box.append(pill);
   if (r.status === "checking" && r.progress > 0) {
     const bar = el("div", "mini");
     const i = el("i");
@@ -1864,7 +1882,7 @@ function rowEl(r) {
   if (DIAG_STATUSES.includes(r.status)) {
     const b = el("button", "btn small", "Diagnostic");
     b.type = "button";
-    b.title = "Copie ce que D3X sait de cette release (nom, fichiers et tailles, ce qu'il en a conclu), sans info-hash ni chemin : à coller pour le staff si le classement te paraît faux.";
+    b.title = "Copie ce que D3X sait de cette release (nom, fichiers et tailles, ce qu'il en a conclu), sans chemin ni tracker, et sans autre info-hash que celui d'une fiche V3X : à coller pour le staff si le classement te paraît faux.";
     b.addEventListener("click", () => copyDiag(r, b));
     box.append(b);
   }

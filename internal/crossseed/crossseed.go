@@ -131,6 +131,15 @@ type Row struct {
 	// Idle : « Déjà en seed pour V3X », mais le torrent V3X est à l'arrêt (ou
 	// incomplet) dans le client : il ne seede pas (Encrypted_Shards, 31/10/26).
 	Idle bool `json:"idle,omitempty"`
+	// Elsewhere : la fiche V3X retenue a le même info-hash qu'un torrent du
+	// client, mais ce torrent-là annonce à un autre tracker, pas à V3X. Rien à
+	// ajouter (un client ne garde qu'un torrent par info-hash), et il ne seede
+	// pas pour V3X : la ligne le dit au lieu d'un simple « Déjà dans le
+	// client » (YataReborn, forum V3X, 13/12/26).
+	Elsewhere bool `json:"elsewhere,omitempty"`
+	// ElsewhereOn : les trackers (hôtes) de ce torrent-là. Restent sur ce PC,
+	// comme Trackers : ni le détail de la ligne ni le diagnostic ne les donnent.
+	ElsewhereOn []string `json:"elsewhereOn,omitempty"`
 	// Alts : les autres copies fusionnées dans cette ligne (un torrent par
 	// tracker, souvent sur des liens physiques). Publier et le Lot prennent
 	// la première que D3X sait lire (exodius19, 21/10/26).
@@ -148,6 +157,21 @@ const (
 	idleWhy  = "il est à l'arrêt ou incomplet : il ne seede pas pour V3X tant que tu ne le relances pas dans ton client"
 	idleText = "le torrent V3X de cette copie " + idleWhy
 )
+
+// Même info-hash que la fiche V3X, mais le torrent du client annonce ailleurs.
+const elsewhereWhy = "ce torrent-là annonce à un autre tracker, pas à V3X : il ne seede pas pour V3X, et D3X ne peut pas ajouter celui de V3X à côté (un client ne garde qu'un torrent par info-hash)"
+
+// elsewhereText : la phrase d'une ligne dont la fiche V3X est dans le client
+// sous un torrent qui annonce ailleurs.
+func elsewhereText(fiche string) string {
+	return "la fiche V3X « " + fiche + " » a le même info-hash qu'un torrent de ton client, mais " + elsewhereWhy
+}
+
+// markElsewhere note sur la ligne que le torrent du client qui porte
+// l'info-hash de la fiche annonce ailleurs (hosts : ses trackers).
+func (r *Row) markElsewhere(hosts []string, detail string) {
+	r.Elsewhere, r.ElsewhereOn, r.Idle, r.Detail = true, hosts, false, detail
+}
 
 // addHosts ajoute à list les trackers de hosts (sans V3X ni doublon), triés.
 func addHosts(list, hosts []string) []string {
@@ -432,6 +456,11 @@ func (e *Engine) runScan(ctx context.Context) error {
 	known := map[string]bool{}
 	// live : info-hash d'un torrent complet et démarré, qui seede vraiment.
 	live := map[string]bool{}
+	// other : info-hash d'un torrent qui annonce à d'autres trackers et pas à
+	// V3X, avec ces trackers. Seulement quand le client donne tous les
+	// trackers du torrent : sans ça, rien ne dit qu'il n'annonce pas à V3X.
+	other := map[string][]string{}
+	onOurs := map[string]bool{}
 	type group struct {
 		t      Target
 		rank   int // place du client dans les réglages
@@ -446,10 +475,16 @@ func (e *Engine) runScan(ctx context.Context) error {
 	for rank, l := range lists {
 		byID[l.Target.ID] = l.Target
 		for _, t := range l.List {
+			annOurs := slices.ContainsFunc(t.Trackers, isV3XHost)
 			for _, h := range t.Hashes {
 				known[h] = true
 				if t.Progress >= 1 && !t.Stopped {
 					live[h] = true
+				}
+				if annOurs {
+					onOurs[h] = true
+				} else if len(t.Trackers) > 0 && !t.TrackersPartial {
+					other[h] = addHosts(other[h], t.Trackers)
 				}
 			}
 			if t.Progress < 1 || t.ContentPath == "" {
@@ -472,6 +507,12 @@ func (e *Engine) runScan(ctx context.Context) error {
 				}
 			}
 		}
+	}
+
+	// Le même info-hash dans deux clients, dont l'un annonce à V3X : il seede
+	// pour V3X.
+	for h := range onOurs {
+		delete(other, h)
 	}
 
 	// Ordre stable (client dans l'ordre des réglages, puis emplacement) :
@@ -620,7 +661,9 @@ func (e *Engine) runScan(ctx context.Context) error {
 				}
 			case known[strings.ToLower(m.InfoHash)]:
 				r.Status = StInClient
-				if !live[strings.ToLower(m.InfoHash)] {
+				if hosts := other[strings.ToLower(m.InfoHash)]; len(hosts) > 0 {
+					r.markElsewhere(hosts, elsewhereText(m.Name))
+				} else if !live[strings.ToLower(m.InfoHash)] {
 					r.Idle, r.Detail = true, "la release V3X « "+m.Name+" » est dans ton client, mais "+idleWhy
 				}
 			case m.Kind == "exact":
@@ -640,7 +683,7 @@ func (e *Engine) runScan(ctx context.Context) error {
 			}
 		}
 	}
-	e.rematchCurrentNames(ctx, env.V3X, retry, byID, order, rowOf, known, live)
+	e.rematchCurrentNames(ctx, env.V3X, retry, byID, order, rowOf, known, live, other)
 	e.setProgress("match", len(items), len(items), "")
 
 	var left []*Row
@@ -652,7 +695,7 @@ func (e *Engine) runScan(ctx context.Context) error {
 	// Simple confort : si le site ne répond pas, ces lignes restent « Pas sur
 	// V3X », l'analyse ne tombe pas pour autant, mais le dit (1.1.28 : l'échec
 	// passait sans un mot).
-	if err := e.markSameVideo(ctx, env.V3X, retry, byID, left, known, live, fresh); err != nil {
+	if err := e.markSameVideo(ctx, env.V3X, retry, byID, left, known, live, other, fresh); err != nil {
 		if ctx.Err() != nil {
 			return errors.New("analyse arrêtée")
 		}
@@ -765,7 +808,7 @@ func sigFromClient(ctx context.Context, q client.Client, hash, name string) (*Si
 // noms du client ; même empreinte que la fiche = ajout ordinaire. Un échec
 // (client ou site injoignable) laisse la ligne telle quelle : elle reste
 // ajoutable sous tes noms.
-func (e *Engine) rematchCurrentNames(ctx context.Context, v *v3x.Client, retry *v3x.Retry, byID map[string]Target, order []string, rowOf map[string]*Row, known, live map[string]bool) {
+func (e *Engine) rematchCurrentNames(ctx context.Context, v *v3x.Client, retry *v3x.Retry, byID map[string]Target, order []string, rowOf map[string]*Row, known, live map[string]bool, other map[string][]string) {
 	var items []v3x.MatchItem
 	byKey := map[string]*Row{}
 	cur := map[string]*Sig{}
@@ -823,7 +866,9 @@ func (e *Engine) rematchCurrentNames(ctx context.Context, v *v3x.Client, retry *
 			r.Status = StAdd
 			if known[strings.ToLower(m.InfoHash)] {
 				r.Status = StInClient
-				if !live[strings.ToLower(m.InfoHash)] {
+				if hosts := other[strings.ToLower(m.InfoHash)]; len(hosts) > 0 {
+					r.markElsewhere(hosts, elsewhereText(m.Name))
+				} else if !live[strings.ToLower(m.InfoHash)] {
 					r.Idle, r.Detail = true, "la release V3X « "+m.Name+" » est dans ton client, mais "+idleWhy
 				}
 			}
@@ -896,7 +941,7 @@ func sameFileName(a, b string) bool {
 // fiche V3X : la ligne passe en « Même vidéo sur V3X », ou en « Déjà dans le
 // client » si cette fiche y est déjà. Seule la taille part au site, comme pour
 // la Médiathèque.
-func (e *Engine) markSameVideo(ctx context.Context, v *v3x.Client, retry *v3x.Retry, byID map[string]Target, rows []*Row, known, live map[string]bool, fresh map[string]Sig) error {
+func (e *Engine) markSameVideo(ctx context.Context, v *v3x.Client, retry *v3x.Retry, byID map[string]Target, rows []*Row, known, live map[string]bool, other map[string][]string, fresh map[string]Sig) error {
 	reread := false
 	for _, r := range rows {
 		// Image disque : son nom de fichier sert au rapprochement (1.1.28), une
@@ -952,7 +997,7 @@ func (e *Engine) markSameVideo(ctx context.Context, v *v3x.Client, retry *v3x.Re
 				// d'Ori vient d'ailleurs sous un autre nom de release, avec le même
 				// .iso à l'octet et au nom près).
 				file := sameFileExt[r.sig.BigExt]
-				best, inClient, ok := bestFileMatch(list, known, func(m v3x.FileMatch) bool {
+				best, inClient, ok := bestFileMatch(list, known, other, func(m v3x.FileMatch) bool {
 					return !file || sameReleaseName(m.Name, r.Name) || sameFileName(m.File, r.sig.BigName)
 				})
 				if !ok {
@@ -963,7 +1008,10 @@ func (e *Engine) markSameVideo(ctx context.Context, v *v3x.Client, retry *v3x.Re
 					kind, what = "same_file", "le même fichier "+r.sig.BigExt
 				}
 				r.Match = &v3x.Match{Kind: kind, ID: best.ID, Name: best.Name, InfoHash: best.InfoHash, Seeders: best.Seeders, Leechers: best.Leechers, Size: best.Size}
-				if inClient {
+				if hosts := other[strings.ToLower(best.InfoHash)]; inClient && len(hosts) > 0 {
+					r.Status = StInClient
+					r.markElsewhere(hosts, what+" est dans ton client sous un torrent qui a le même info-hash que la fiche V3X « "+best.Name+" », mais "+elsewhereWhy)
+				} else if inClient {
 					r.Status, r.Detail = StInClient, what+" est déjà dans ton client avec la fiche V3X « "+best.Name+" »"
 					if !live[strings.ToLower(best.InfoHash)] {
 						r.Idle, r.Detail = true, r.Detail+", mais "+idleWhy
@@ -978,18 +1026,30 @@ func (e *Engine) markSameVideo(ctx context.Context, v *v3x.Client, retry *v3x.Re
 }
 
 // bestFileMatch : parmi les fiches V3X retenues par keep, celle déjà dans un
-// client d'abord, sinon la plus seedée.
-func bestFileMatch(list []v3x.FileMatch, known map[string]bool, keep func(v3x.FileMatch) bool) (best v3x.FileMatch, inClient, ok bool) {
-	for _, m := range list {
+// client d'abord, sinon la plus seedée. Une fiche dont le torrent du client
+// annonce ailleurs (other) ne passe qu'en dernier : elle ne seede pas pour
+// V3X, une autre fiche de la même vidéo peut encore être posée sur la copie.
+func bestFileMatch(list []v3x.FileMatch, known map[string]bool, other map[string][]string, keep func(v3x.FileMatch) bool) (best v3x.FileMatch, inClient, ok bool) {
+	var away *v3x.FileMatch
+	for i, m := range list {
 		if !keep(m) {
 			continue
 		}
-		if known[strings.ToLower(m.InfoHash)] {
-			return m, true, true
+		if h := strings.ToLower(m.InfoHash); known[h] {
+			if len(other[h]) == 0 {
+				return m, true, true
+			}
+			if away == nil {
+				away = &list[i]
+			}
+			continue
 		}
 		if !ok || m.Seeders > best.Seeders {
 			best, ok = m, true
 		}
+	}
+	if !ok && away != nil {
+		return *away, true, true
 	}
 	return best, false, ok
 }

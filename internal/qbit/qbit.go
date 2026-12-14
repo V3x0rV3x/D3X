@@ -73,7 +73,14 @@ func (t Torrent) Hashes() []string {
 // TrackerHosts renvoie les hôtes des trackers du torrent (lus dans le lien
 // magnet, qui les liste tous ; à défaut, le tracker en cours).
 func (t Torrent) TrackerHosts() []string {
-	var hosts []string
+	hosts, _ := t.TrackerList()
+	return hosts
+}
+
+// TrackerList : les mêmes hôtes, et si la liste est complète (lue dans le
+// lien magnet). À défaut, seul le tracker en cours est connu : le torrent
+// peut en avoir d'autres.
+func (t Torrent) TrackerList() (hosts []string, complete bool) {
 	if u, err := url.Parse(t.MagnetURI); err == nil {
 		for _, tr := range u.Query()["tr"] {
 			if h := hostOf(tr); h != "" {
@@ -81,12 +88,13 @@ func (t Torrent) TrackerHosts() []string {
 			}
 		}
 	}
-	if len(hosts) == 0 {
-		if h := hostOf(t.Tracker); h != "" {
-			hosts = append(hosts, h)
-		}
+	if len(hosts) > 0 {
+		return hosts, true
 	}
-	return hosts
+	if h := hostOf(t.Tracker); h != "" {
+		hosts = append(hosts, h)
+	}
+	return hosts, false
 }
 
 func hostOf(raw string) string {

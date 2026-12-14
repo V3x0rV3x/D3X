@@ -66,10 +66,11 @@ func (q *qbitClient) List(ctx context.Context, hashes []string) ([]Torrent, erro
 	}
 	out := make([]Torrent, 0, len(list))
 	for _, t := range list {
+		hosts, complete := t.TrackerList()
 		out = append(out, Torrent{
 			Hash: strings.ToLower(t.Hash), Hashes: t.Hashes(), Name: t.Name, ContentPath: t.ContentPath, SavePath: t.SavePath,
 			Size: t.Size, TotalSize: t.TotalSize, Progress: t.Progress,
-			Checking: t.Checking(), Downloading: t.Downloading(), Stopped: t.Stopped(), Trackers: t.TrackerHosts(),
+			Checking: t.Checking(), Downloading: t.Downloading(), Stopped: t.Stopped(), Trackers: hosts, TrackersPartial: !complete,
 			Category: t.Category,
 			Tags:     tagList(strings.Split(t.Tags, ",")),
 		})

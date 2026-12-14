@@ -266,7 +266,8 @@ func (r hRow) torrent() Torrent {
 		SavePath:    dir,
 	}
 	if r.Tracker != "" {
-		t.Trackers = []string{strings.ToLower(r.Tracker)}
+		// Un seul hôte donné par torrent : la liste peut être incomplète.
+		t.Trackers, t.TrackersPartial = []string{strings.ToLower(r.Tracker)}, true
 	}
 	return t
 }

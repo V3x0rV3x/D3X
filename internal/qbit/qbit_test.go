@@ -85,6 +85,18 @@ func TestTrackerHosts(t *testing.T) {
 	if len(h) != 2 || h[0] != "announce.v3x.club" || h[1] != "autre.invalid" {
 		t.Errorf("hôtes : %v", h)
 	}
+	if _, complete := tor.TrackerList(); !complete {
+		t.Error("liste lue dans le lien magnet : complète")
+	}
+	// Lien magnet sans tracker : seul le tracker en cours est connu, la liste
+	// peut être incomplète.
+	one := Torrent{MagnetURI: "magnet:?xt=urn:btih:abc", Tracker: "https://autre.invalid/announce"}
+	if h, complete := one.TrackerList(); complete || len(h) != 1 || h[0] != "autre.invalid" {
+		t.Errorf("tracker en cours seul : %v, complète %v", h, complete)
+	}
+	if h, complete := (Torrent{}).TrackerList(); complete || len(h) != 0 {
+		t.Errorf("aucun tracker : %v, complète %v", h, complete)
+	}
 }
 
 // Dossier d'une catégorie en gestion automatique : le sien (complet ou relatif

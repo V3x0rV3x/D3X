@@ -10,9 +10,11 @@ import (
 
 // Diag : la fiche de diagnostic d'une ligne de l'analyse, à copier pour le
 // staff quand une release n'est pas classée comme attendu (Ori de Nayr,
-// 22/10/26 : on devinait à coups de captures). Ni info-hash ni chemin sur le
-// disque, ni rien qui dise d'où vient la copie : le nom de la release, ses
-// fichiers et leurs tailles, ce que D3X en a conclu.
+// 22/10/26 : on devinait à coups de captures). Ni chemin sur le disque, ni
+// rien qui dise d'où vient la copie : le nom de la release, ses fichiers et
+// leurs tailles, ce que D3X en a conclu. Un seul info-hash peut y figurer,
+// celui d'une fiche V3X (ligne « Même torrent, autre tracker ») : il sert à
+// retrouver le torrent dans le client, et n'apprend rien d'un autre tracker.
 func (e *Engine) Diag(ctx context.Context, key, version string) (string, bool) {
 	e.mu.Lock()
 	r := e.rows[key]
@@ -37,6 +39,9 @@ func (e *Engine) Diag(ctx context.Context, key, version string) (string, bool) {
 	if state == "" {
 		state = row.Status
 	}
+	if row.Elsewhere && row.Status == StInClient {
+		state = elsewhereLabel
+	}
 	if row.Detail != "" {
 		state += " (" + row.Detail + ")"
 	}
@@ -44,6 +49,9 @@ func (e *Engine) Diag(ctx context.Context, key, version string) (string, bool) {
 	fmt.Fprintf(&b, "Client : %s, %d copie(s)\n", row.ClientName, max(row.Copies, 1))
 	if m := row.Match; m != nil {
 		fmt.Fprintf(&b, "Fiche V3X retenue : %s (%s)\n", m.Name, m.Kind)
+		if row.Elsewhere && row.Status == StInClient && m.InfoHash != "" {
+			fmt.Fprintf(&b, "Info-hash de la fiche V3X, à chercher dans ton client : %s\n", strings.ToLower(m.InfoHash))
+		}
 	}
 	if sig != nil {
 		fmt.Fprintf(&b, "Fichiers : %d, %d octets (%d sans bourrage)\n", sig.Files, sig.Total, sig.Real)
@@ -86,6 +94,10 @@ func (e *Engine) Diag(ctx context.Context, key, version string) (string, bool) {
 	}
 	return b.String(), true
 }
+
+// elsewhereLabel : l'état affiché d'une ligne « Déjà dans le client » dont le
+// torrent annonce à un autre tracker (voir Row.Elsewhere).
+const elsewhereLabel = "Même torrent, autre tracker"
 
 // statusLabel : l'état tel que la page l'affiche.
 var statusLabel = map[string]string{

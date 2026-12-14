@@ -192,6 +192,26 @@ func TestDemo(t *testing.T) {
 		}
 	}
 
+	// D3X_DEMO_ELSEWHERE=1 : un torrent du client qui a le même info-hash
+	// qu'une fiche V3X mais annonce à un autre tracker, pour voir l'état
+	// « Même torrent, autre tracker ».
+	if os.Getenv("D3X_DEMO_ELSEWHERE") != "" {
+		name := "Meme.Torrent.Autre.Tracker.2022.1080p.WEB.H264-DEMO"
+		raw := mk(name, map[string]int64{name + ".mkv": 2_345_000_000, name + ".nfo": 3_200}, "V3X")
+		p, _ := torrent.Parse(raw)
+		h := strings.ToLower(p.InfoHash)
+		id := "0000000f-0000-4000-8000-00000000000f"
+		client[h] = &entry{Torrent: qbit.Torrent{Hash: h, Name: name, SavePath: "/data/torrents", ContentPath: "/data/torrents/" + name, Progress: 1, State: "stalledUP", Size: p.Total, TotalSize: p.Total, MagnetURI: "magnet:?xt=urn:btih:" + h + "&tr=https%3A%2F%2Ftracker.invalid%2Fannounce"}, raw: raw}
+		catalog[p.ContentHash] = struct {
+			raw     []byte
+			id      string
+			seeders int
+			renamed bool
+			ok      float64
+		}{raw, id, 2, false, 1}
+		byID[id] = raw
+	}
+
 	// D3X_DEMO_CLIENTS=1 : trois clients, la seedbox (première des réglages),
 	// ce PC et un NAS éteint, pour les étiquettes, les pastilles et le
 	// bandeau « injoignable ». La seedbox prend une release sur trois (jamais

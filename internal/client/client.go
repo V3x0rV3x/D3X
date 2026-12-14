@@ -30,6 +30,10 @@ type Torrent struct {
 	Downloading bool    // cherche à recevoir des données
 	Stopped     bool    // arrêté (ne seede pas)
 	Trackers    []string
+	// TrackersPartial : Trackers ne liste pas forcément tous les trackers du
+	// torrent (le client n'en donne qu'un, celui en cours). D3X ne peut alors
+	// pas affirmer que le torrent n'annonce pas à V3X.
+	TrackersPartial bool
 	// Category : la catégorie du torrent dans le client (qBittorrent ; vide
 	// ailleurs). Sert au modèle {cat} de la catégorie des cross-seeds.
 	Category string
