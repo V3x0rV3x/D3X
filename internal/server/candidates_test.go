@@ -1,6 +1,10 @@
 package server
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/V3x0rV3x/D3X/internal/pathmap"
@@ -54,5 +58,30 @@ func TestCleanRules(t *testing.T) {
 	}
 	if _, err := cleanRules([]pathmap.Rule{{From: "Z:\\Films"}}); err == nil {
 		t.Fatal("une ligne à moitié remplie doit être refusée")
+	}
+}
+
+// Où D3X voit une release du client : trouvée, dossier visible mais release
+// absente (déplacée, renommée, supprimée), ou dossier que D3X ne voit pas. Le
+// deuxième cas accusait à tort les Dossiers du client (Isabella, 17/12/26).
+func TestResolve(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.Mkdir(filepath.Join(tmp, "Release.A"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{}
+	rules := []pathmap.Rule{{From: tmp, To: "/data"}}
+	ctx := context.Background()
+
+	if lp := s.resolve(ctx, rules, "/data/Release.A"); lp.Error != "" || lp.Source != "local" || lp.Path != filepath.Join(tmp, "Release.A") {
+		t.Fatalf("release présente : %+v", lp)
+	}
+	lp := s.resolve(ctx, rules, "/data/Release.B")
+	if lp.Path != "" || !strings.Contains(lp.Error, "voit bien le dossier « "+tmp+" »") || !strings.Contains(lp.Error, "« Release.B » n'y est pas") || strings.Contains(lp.Error, "Dossiers du client") {
+		t.Fatalf("dossier visible, release absente : %+v", lp)
+	}
+	lp = s.resolve(ctx, rules, "/ailleurs-d3x-test/Release.A")
+	if lp.Path != "" || !strings.Contains(lp.Error, "D3X ne voit pas « /ailleurs-d3x-test »") || !strings.Contains(lp.Error, "Dossiers du client") {
+		t.Fatalf("dossier invisible : %+v", lp)
 	}
 }

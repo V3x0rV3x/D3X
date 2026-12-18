@@ -197,9 +197,24 @@ func (s *Server) resolve(ctx context.Context, rules []pathmap.Rule, clientPath s
 			return localPath{Path: clientPath, Source: "ssh"}
 		}
 	}
-	dir := clientPath
-	if i := strings.LastIndexAny(strings.TrimRight(dir, `/\`), `/\`); i > 0 {
-		dir = dir[:i]
+	full := strings.TrimRight(clientPath, `/\`)
+	dir, name := clientPath, ""
+	if i := strings.LastIndexAny(full, `/\`); i > 0 {
+		dir, name = full[:i], full[i+1:]
+	}
+	// Le dossier est bien visible, c'est la release qui n'y est plus : le dire,
+	// au lieu d'accuser des Dossiers du client qui sont bons (Isabella, forum
+	// V3X, 17/12/26).
+	if name != "" {
+		seen := ""
+		if l := pathmap.FromClient(dir, rules); (source.Local{}).Exists(ctx, l) {
+			seen = l
+		} else if ssh != nil && strings.HasPrefix(dir, "/") && (source.Remote{C: ssh}).Exists(ctx, dir) {
+			seen = dir
+		}
+		if seen != "" {
+			return localPath{Error: "D3X voit bien le dossier « " + seen + " », mais « " + name + " » n'y est pas : la release a été déplacée, renommée ou supprimée depuis que ton client l'a ajoutée"}
+		}
 	}
 	return localPath{Error: "D3X ne voit pas « " + dir + " » : dis-lui où il voit ce dossier (Réglages ▸ Dossiers du client), ou règle ta seedbox"}
 }
