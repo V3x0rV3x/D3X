@@ -670,6 +670,96 @@ func TestFailedRemovedByHand(t *testing.T) {
 	}
 }
 
+// Ajout laissé à l'arrêt, puis revérifié ou complété par le membre dans son
+// client : la ligne suit toute seule, sans « Revérifier » (Drustan, 17/12/26).
+func TestFailedFollowsClient(t *testing.T) {
+	const h = "0123456789abcdef0123456789abcdef01234567"
+	setup := func(t *testing.T) (*Engine, *fakeQbit) {
+		isolatedConfig(t)
+		fq := &fakeQbit{list: map[string]*fakeTorrent{}, complete: map[string]float64{}}
+		qs := httptest.NewServer(fq.handler(t))
+		t.Cleanup(qs.Close)
+		q, _ := client.New(client.Options{URL: qs.URL, User: "admin", Pass: "secret"})
+		e := New(oneClient(q, v3x.New(qs.URL, "cle", "D3X/test"), config.Defaults()))
+		fq.mu.Lock()
+		fq.list[h] = &fakeTorrent{Torrent: qbit.Torrent{Hash: h, Name: "Release.X", State: "stoppedDL", Progress: 0.4}}
+		fq.mu.Unlock()
+		e.mu.Lock()
+		e.rows["k1"] = &Row{Key: "k1", Name: "Release.X", Status: StFailed}
+		e.watches[h] = &watch{Key: "k1", Name: "Release.X", Client: "c1", InfoHash: h, Status: StFailed, Detail: "vérifié à 40 %"}
+		e.mu.Unlock()
+		return e, fq
+	}
+	// L'état que la ligne affiche : celui de l'ajout suivi, ou son état final.
+	status := func(e *Engine) string {
+		st, _ := e.WatchOf(h)
+		return st.Status
+	}
+	started := func(fq *fakeQbit) int {
+		fq.mu.Lock()
+		defer fq.mu.Unlock()
+		return len(fq.started)
+	}
+
+	t.Run("rien ne bouge tant que le client n'a pas changé", func(t *testing.T) {
+		e, fq := setup(t)
+		time.Sleep(10 * failedEvery)
+		if s := status(e); s != StFailed {
+			t.Fatalf("ligne %s, attendu %s : le torrent est toujours à 40 %% et à l'arrêt", s, StFailed)
+		}
+		if started(fq) != 0 {
+			t.Fatal("un torrent incomplet a été démarré")
+		}
+	})
+
+	t.Run("complet dans le client", func(t *testing.T) {
+		e, fq := setup(t)
+		fq.mu.Lock()
+		fq.list[h].Progress, fq.list[h].State = 1, "stoppedUP"
+		fq.mu.Unlock()
+		waitFor(t, func() bool { return status(e) == StSeeding })
+		if started(fq) != 1 {
+			t.Fatalf("%d démarrages, 1 attendu", started(fq))
+		}
+		e.mu.Lock()
+		_, still := e.watches[h]
+		e.mu.Unlock()
+		if still {
+			t.Fatal("l'ajout en seed reste surveillé")
+		}
+	})
+
+	t.Run("revérifié dans le client, complet", func(t *testing.T) {
+		e, fq := setup(t)
+		fq.mu.Lock()
+		fq.list[h].checkLeft, fq.list[h].after = 6, 1
+		fq.mu.Unlock()
+		waitFor(t, func() bool { return status(e) == StSeeding })
+		if started(fq) != 1 {
+			t.Fatalf("%d démarrages, 1 attendu", started(fq))
+		}
+	})
+
+	t.Run("revérifié dans le client, toujours incomplet", func(t *testing.T) {
+		e, fq := setup(t)
+		fq.mu.Lock()
+		fq.list[h].checkLeft, fq.list[h].after = 6, 0.4
+		fq.mu.Unlock()
+		waitFor(t, func() bool { return status(e) == StChecking })
+		waitFor(t, func() bool { return status(e) == StFailed })
+		st, _ := e.WatchOf(h)
+		if !strings.Contains(st.Detail, "tes fichiers diffèrent") {
+			t.Fatalf("détail %q", st.Detail)
+		}
+		fq.mu.Lock()
+		n := fq.rechecks[h]
+		fq.mu.Unlock()
+		if n != 0 || started(fq) != 0 {
+			t.Fatalf("%d vérifications relancées par D3X, %d démarrages : aucun attendu, le résultat du membre fait foi", n, started(fq))
+		}
+	})
+}
+
 // isolatedConfig : dossier de réglages propre au test. Le moteur continue
 // d'écrire après la fin du test : nettoyage au mieux, sans faire échouer.
 func isolatedConfig(t *testing.T) {

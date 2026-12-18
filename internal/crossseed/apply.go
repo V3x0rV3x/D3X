@@ -319,15 +319,37 @@ func (e *Engine) step(ctx context.Context, q client.Client, h string, byHash map
 	missing := !ok && time.Since(w.MissSince) >= missGrace
 	failed := w.Status == StFailed
 	e.mu.Unlock()
-	// Laissé à l'arrêt : on ne guette que son retrait du client, rien d'autre
-	// ne change sans un « Revérifier ».
+	// Laissé à l'arrêt : D3X n'y touche plus sans un « Revérifier ». Il suit en
+	// revanche ce que le membre fait dans son client. Retiré : la ligne le dit.
+	// Revérifié ou complété là-bas (Drustan, 17/12/26 : la vérification relancée
+	// dans le client finissait à 100 %, la ligne restait « Vérification
+	// incomplète » tant qu'on ne cliquait pas « Revérifier ») : l'ajout repasse
+	// sous surveillance et finit comme les autres.
+	doneDetail := "vérifié à 100 %, en seed"
 	if failed {
-		if missing {
+		switch {
+		case missing:
 			set(StRemoved, "retiré du client, fichiers intacts")
 			journal.Add(journal.Event{Kind: "removed", Name: w.Name, InfoHash: h, ID: w.ID, Detail: w.Detail})
 			e.forget(h)
+			return
+		case ok && t.Checking:
+			// Sa vérification à lui : suivie jusqu'au bout, sans que D3X en
+			// relance une de son côté. Son résultat fait foi.
+			e.mu.Lock()
+			w.Status, w.Detail, w.Progress = StChecking, "", t.Progress
+			w.Since, w.SawChecking, w.Rechecks, w.RecheckAt, w.EndAt = time.Now(), false, 0, time.Time{}, time.Time{}
+			w.CheckFrom, w.CheckMoved, w.Relaunched = 0, false, true
+			if r := e.rows[w.Key]; r != nil {
+				r.Status, r.Detail = StChecking, ""
+			}
+			delete(e.final, h)
+			e.mu.Unlock()
+		case ok && t.Progress >= 1:
+			doneDetail = "complet à 100 % dans ton client, en seed"
+		default:
+			return
 		}
-		return
 	}
 	switch {
 	case !ok && !missing:
@@ -368,7 +390,7 @@ func (e *Engine) step(ctx context.Context, q client.Client, h string, byHash map
 		}
 		e.autoManage(ctx, q, t)
 		set(StSeeding, "")
-		journal.Add(journal.Event{Kind: "crossseed", Name: w.Name, InfoHash: h, ID: w.ID, Detail: "vérifié à 100 %, en seed"})
+		journal.Add(journal.Event{Kind: "crossseed", Name: w.Name, InfoHash: h, ID: w.ID, Detail: doneDetail})
 		e.forget(h)
 	case w.SawChecking:
 		// Vérification finie sous 100 % : retenue seulement une fois stable.
