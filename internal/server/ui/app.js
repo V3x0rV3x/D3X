@@ -2099,6 +2099,8 @@ const KIND = {
   gone: "Plus sur V3X",
   library: "Médiathèque",
   published: "Publié",
+  boost: "Freeleech 7 jours",
+  boost_failed: "Freeleech non activé",
   batch_ready: "Lot : prêt",
   batch_review: "Lot : à revoir",
   batch_simulated: "Lot : simulé",
@@ -2108,7 +2110,7 @@ const KIND = {
   batch_error: "Lot : erreur",
   batch_reset: "Lot : remis à zéro",
 };
-const KIND_TONE = { crossseed: "ok", published: "ok", crossseed_failed: "bad", crossseed_blocked: "bad", batch_error: "bad" };
+const KIND_TONE = { crossseed: "ok", published: "ok", boost: "ok", boost_failed: "bad", crossseed_failed: "bad", crossseed_blocked: "bad", batch_error: "bad" };
 
 async function loadHistory() {
   const ul = $("#history");

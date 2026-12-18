@@ -71,7 +71,7 @@ func (d batchDeps) PubPublish(ctx context.Context, id string, fields map[string]
 	if strings.TrimSpace(f["categoryId"]) == "" {
 		return errors.New("choisis une catégorie")
 	}
-	return d.s.publishGuarded(ctx, id, f)
+	return d.s.publishGuarded(ctx, id, f, false)
 }
 func (d batchDeps) PubRead(ctx context.Context, id string, index int, off, n int64) ([]byte, int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)

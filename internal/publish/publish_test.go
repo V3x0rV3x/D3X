@@ -122,6 +122,23 @@ type fakeSite struct {
 	refuse bool
 	// uploads : envois reçus par un faux site écrit pour un test.
 	uploads atomic.Int32
+	// Freeleech de 7 jours : les appels reçus dans l'ordre (envoi, freeleech,
+	// .torrent), et le refus à rendre à la demande de freeleech.
+	mu          sync.Mutex
+	calls       []string
+	boostRefuse string
+}
+
+func (s *fakeSite) note(c string) {
+	s.mu.Lock()
+	s.calls = append(s.calls, c)
+	s.mu.Unlock()
+}
+
+func (s *fakeSite) seen() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return strings.Join(s.calls, " ")
 }
 
 func newFakeSite(t *testing.T) *fakeSite {
@@ -130,12 +147,21 @@ func newFakeSite(t *testing.T) *fakeSite {
 		switch {
 		case r.URL.Path == "/api/d3x/match":
 			io.WriteString(w, `{"results":[{"key":"0","match":null}]}`)
+		case r.URL.Path == "/api/d3x/torrents/aaaaaaaa-0000-4000-8000-000000000001/freeleech-boost" && r.Method == http.MethodPost:
+			s.note("freeleech")
+			if s.boostRefuse != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				io.WriteString(w, `{"error":"`+s.boostRefuse+`"}`)
+				return
+			}
+			io.WriteString(w, `{"ok":true,"until":"2026-12-25T10:00:00.000Z","bonusPoints":7500,"cost":2500,"nextCost":5000}`)
 		case r.URL.Path == "/api/torrents":
 			if s.refuse {
 				w.WriteHeader(http.StatusBadRequest)
 				io.WriteString(w, `{"error":"nfo_required"}`)
 				return
 			}
+			s.note("envoi")
 			r.ParseMultipartForm(8 << 20)
 			s.fields = map[string]string{}
 			for k, v := range r.MultipartForm.Value {
@@ -147,6 +173,7 @@ func newFakeSite(t *testing.T) *fakeSite {
 			w.WriteHeader(http.StatusCreated)
 			json.NewEncoder(w).Encode(map[string]interface{}{"id": "aaaaaaaa-0000-4000-8000-000000000001", "status": "active", "infoHash": p.InfoHash, "uploadBonus": 400})
 		case strings.HasSuffix(r.URL.Path, "/download"):
+			s.note("torrent")
 			d, _ := bencode.Decode(s.uploaded)
 			root := d.Root.(bencode.Dict)
 			root["announce"] = []byte("https://announce.v3x.club/pk/announce")
@@ -238,6 +265,102 @@ func TestPublishFlow(t *testing.T) {
 	if !strings.EqualFold(p.InfoHash, g.InfoHash) || len(fc.started) != 1 {
 		t.Fatalf("info-hash publié %s, suivi %s, démarrés %v", p.InfoHash, g.InfoHash, fc.started)
 	}
+}
+
+// Case « Freeleech 7 jours dès la mise en ligne » (Nayr, forum V3X, 12/26) :
+// demandé au site juste après l'envoi et avant le seed, jamais sans la case,
+// jamais quand l'envoi est refusé ; un refus du freeleech laisse la release
+// publiée et en seed, et dit pourquoi.
+func TestPublishBoost(t *testing.T) {
+	fields := map[string]string{"categoryId": "11", "releaseName": "Film.2024.1080p.WEB.H264-D3X"}
+	start := func(t *testing.T, site *fakeSite) (*Manager, string) {
+		_, dir := release(t)
+		fc := newFakeClient(t)
+		q, _ := client.New(client.Options{URL: fc.srv.URL})
+		clients := envOf(site, crossseed.Target{ID: "c1", Name: "qBittorrent", Client: q})
+		m := New(clients, crossseed.New(clients), "test")
+		j, err := m.Start(source.Local{}, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait(t, func() bool { g, _ := m.Get(j.ID); return g.State == StReady })
+		return m, j.ID
+	}
+	done := func(t *testing.T, m *Manager, id string) *Job {
+		wait(t, func() bool {
+			g, _ := m.Get(id)
+			return g.State == StDone && g.Seed != nil && g.Seed.Status == crossseed.StSeeding
+		})
+		g, _ := m.Get(id)
+		if g.Published == nil || g.SeedError != "" {
+			t.Fatalf("publiée %v, seed %q", g.Published, g.SeedError)
+		}
+		return g
+	}
+
+	t.Run("offert", func(t *testing.T) {
+		site := newFakeSite(t)
+		m, id := start(t, site)
+		if err := m.PublishCtx(context.Background(), id, fields, true); err != nil {
+			t.Fatal(err)
+		}
+		g := done(t, m, id)
+		if g.Boost == nil || g.Boost.Cost != 2500 || g.Boost.Until == "" || g.BoostError != "" {
+			t.Fatalf("freeleech : %+v, erreur %q", g.Boost, g.BoostError)
+		}
+		if got := site.seen(); got != "envoi freeleech torrent" {
+			t.Fatalf("appels au site : %q, attendu l'envoi, le freeleech, puis le .torrent", got)
+		}
+		if _, sent := site.fields["boost"]; sent {
+			t.Fatal("la case est partie dans les champs de la fiche")
+		}
+	})
+
+	t.Run("sans la case", func(t *testing.T) {
+		site := newFakeSite(t)
+		m, id := start(t, site)
+		if err := m.Publish(id, fields); err != nil {
+			t.Fatal(err)
+		}
+		g := done(t, m, id)
+		if g.Boost != nil || g.BoostError != "" || site.seen() != "envoi torrent" {
+			t.Fatalf("freeleech %+v, erreur %q, appels %q : rien ne devait être demandé", g.Boost, g.BoostError, site.seen())
+		}
+	})
+
+	t.Run("refusé par le site", func(t *testing.T) {
+		for code, want := range map[string]string{
+			"insufficient_bonus": "pas assez de jetons",
+			"already_freeleech":  "déjà en freeleech",
+			"global_freeleech":   "déjà en freeleech",
+			"boost_limit":        "5 freeleech",
+			"not_yours":          "not_yours",
+		} {
+			site := newFakeSite(t)
+			site.boostRefuse = code
+			m, id := start(t, site)
+			if err := m.PublishCtx(context.Background(), id, fields, true); err != nil {
+				t.Fatal(err)
+			}
+			g := done(t, m, id)
+			if g.Boost != nil || !strings.Contains(g.BoostError, want) || !strings.Contains(g.BoostError, "rien n'a été débité") {
+				t.Fatalf("%s : freeleech %+v, message %q", code, g.Boost, g.BoostError)
+			}
+		}
+	})
+
+	t.Run("envoi refusé", func(t *testing.T) {
+		site := newFakeSite(t)
+		site.refuse = true
+		m, id := start(t, site)
+		if err := m.PublishCtx(context.Background(), id, fields, true); err != nil {
+			t.Fatal(err)
+		}
+		wait(t, func() bool { g, _ := m.Get(id); return g.State == StReady && g.Error != "" })
+		if g, _ := m.Get(id); g.Published != nil || g.Boost != nil || g.BoostError != "" || site.seen() != "" {
+			t.Fatalf("publiée %v, freeleech %+v %q, appels %q : rien ne devait être demandé", g.Published, g.Boost, g.BoostError, site.seen())
+		}
+	})
 }
 
 // Fichier pas fini (dann, 24/11/26 : le .torrent d'Indéfendable S01E03 était
@@ -659,7 +782,7 @@ func TestStartPublishRetryFromContext(t *testing.T) {
 	}
 	wait(t, func() bool { g, _ := m.Get(j.ID); return g.State == StReady })
 	// L'envoi refusé une fois par un 429 repart seul et la release est publiée.
-	if err := m.PublishCtx(ctx, j.ID, map[string]string{"categoryId": "11", "releaseName": "Film.2024.1080p.WEB.H264-D3X"}); err != nil {
+	if err := m.PublishCtx(ctx, j.ID, map[string]string{"categoryId": "11", "releaseName": "Film.2024.1080p.WEB.H264-D3X"}, false); err != nil {
 		t.Fatal(err)
 	}
 	wait(t, func() bool { g, _ := m.Get(j.ID); return g.State != StPublishing })

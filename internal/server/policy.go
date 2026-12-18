@@ -285,7 +285,7 @@ func (s *Server) jobPolicy(ctx context.Context, id, releaseName string) (*policy
 // Une release sous une règle de réupload ne part jamais, même si la page ou le
 // lot ne l'avaient pas vue. ctx : context.Background() pour Publier, celui du
 // lot (avec son Retry) pour le Lot.
-func (s *Server) publishGuarded(ctx context.Context, id string, fields map[string]string) error {
+func (s *Server) publishGuarded(ctx context.Context, id string, fields map[string]string, boost bool) error {
 	pctx, cancel := context.WithTimeout(ctx, v3x.Timeout(ctx, 30*time.Second))
 	defer cancel()
 	h, err := s.jobPolicy(pctx, id, fields["releaseName"])
@@ -295,7 +295,7 @@ func (s *Server) publishGuarded(ctx context.Context, id string, fields map[strin
 	if h != nil {
 		return errors.New(h.label() + " : " + h.motive())
 	}
-	return s.pub.PublishCtx(ctx, id, fields)
+	return s.pub.PublishCtx(ctx, id, fields, boost)
 }
 
 // pubPolicy : pour Publier, la règle qui bloque la publication (avertissement

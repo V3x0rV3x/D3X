@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/V3x0rV3x/D3X/internal/bencode"
 	"github.com/V3x0rV3x/D3X/internal/torrent"
@@ -24,6 +25,7 @@ type demoPub struct {
 	mu       sync.Mutex
 	uploaded map[string][]byte // id → .torrent avec announce
 	n        int
+	boosts   int // freeleech de 7 jours offerts pendant la démo
 }
 
 // demoRelease crée une fausse release à publier et renvoie son dossier parent.
@@ -236,6 +238,35 @@ func (d *demoPub) handle(w http.ResponseWriter, r *http.Request) bool {
 		d.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		js(map[string]interface{}{"id": id, "status": "active", "infoHash": p.InfoHash, "uploadBonus": 400, "download": "/torrents/" + id + "/download"})
+	// Freeleech de 7 jours avec la publication : prix progressif, solde fictif.
+	case r.URL.Path == "/api/d3x/freeleech-boost/quote":
+		d.mu.Lock()
+		done := d.boosts
+		d.mu.Unlock()
+		prices := []int{2500, 5000, 10000, 20000, 40000}
+		spent := 0
+		for _, p := range prices[:min(done, len(prices))] {
+			spent += p
+		}
+		q := map[string]interface{}{"cost": nil, "done": done, "max": len(prices), "days": 7, "bonusPoints": 18400 - spent, "globalFreeleech": false}
+		if done < len(prices) {
+			q["cost"] = prices[done]
+		}
+		js(q)
+	case strings.HasPrefix(r.URL.Path, "/api/d3x/torrents/") && strings.HasSuffix(r.URL.Path, "/freeleech-boost") && r.Method == http.MethodPost:
+		d.mu.Lock()
+		done := d.boosts
+		prices := []int{2500, 5000, 10000, 20000, 40000}
+		if done < len(prices) {
+			d.boosts++
+		}
+		d.mu.Unlock()
+		if done >= len(prices) {
+			w.WriteHeader(http.StatusBadRequest)
+			js(map[string]interface{}{"error": "boost_limit", "max": len(prices)})
+			return true
+		}
+		js(map[string]interface{}{"ok": true, "until": time.Now().Add(7 * 24 * time.Hour).UTC().Format(time.RFC3339), "cost": prices[done]})
 	case strings.HasPrefix(r.URL.Path, "/torrents/") && strings.HasSuffix(r.URL.Path, "/download"):
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/torrents/"), "/download")
 		d.mu.Lock()

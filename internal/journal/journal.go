@@ -15,7 +15,7 @@ import (
 // Event est une ligne du journal.
 type Event struct {
 	At       time.Time `json:"at"`
-	Kind     string    `json:"kind"` // crossseed, crossseed_failed, removed
+	Kind     string    `json:"kind"` // crossseed, crossseed_failed, removed, published, boost…
 	Name     string    `json:"name"`
 	InfoHash string    `json:"infoHash,omitempty"`
 	ID       string    `json:"id,omitempty"` // fiche V3X

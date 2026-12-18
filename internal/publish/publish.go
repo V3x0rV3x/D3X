@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"path"
 	"strconv"
 	"strings"
@@ -91,6 +92,11 @@ type Job struct {
 	Published  *v3x.Uploaded         `json:"published,omitempty"`
 	Seed       *crossseed.WatchState `json:"seed,omitempty"`
 	SeedError  string                `json:"seedError,omitempty"`
+	// Freeleech de 7 jours demandé avec la publication (case de Publier) : ce
+	// que le site a débité, ou pourquoi il ne l'a pas activé. La release, elle,
+	// est publiée dans les deux cas.
+	Boost      *v3x.Boosted `json:"boost,omitempty"`
+	BoostError string       `json:"boostError,omitempty"`
 	// SeedOnly : rien n'est publié, la release déjà sur V3X à l'identique est
 	// mise en seed avec ces fichiers (SeedExisting).
 	SeedOnly bool   `json:"seedOnly,omitempty"`
@@ -680,13 +686,15 @@ func onMachine(src source.Source, host string) bool {
 // Publish envoie la release au site puis la met en seed. fields : les champs
 // de la fiche (mêmes noms que la page d'upload du site).
 func (m *Manager) Publish(id string, fields map[string]string) error {
-	return m.PublishCtx(context.Background(), id, fields)
+	return m.PublishCtx(context.Background(), id, fields, false)
 }
 
 // PublishCtx : Publish, avec les valeurs de parent (le Retry du Lot,
 // v3x.WithRetry : un 429 à l'envoi attend la pause demandée puis renvoie).
 // L'envoi continue après le retour : l'annulation de parent ne l'arrête pas.
-func (m *Manager) PublishCtx(parent context.Context, id string, fields map[string]string) error {
+// boost : offrir aussi 7 jours de freeleech à la release, dès qu'elle est sur
+// V3X et avant le seed (les téléchargements automatiques partent aussitôt).
+func (m *Manager) PublishCtx(parent context.Context, id string, fields map[string]string, boost bool) error {
 	m.mu.Lock()
 	j := m.jobs[id]
 	if j == nil {
@@ -702,6 +710,7 @@ func (m *Manager) PublishCtx(parent context.Context, id string, fields map[strin
 		return errors.New("cette publication n'est plus disponible")
 	}
 	j.State, j.Error, j.ErrorBody = StPublishing, "", ""
+	j.Boost, j.BoostError = nil, ""
 	raw, name, clientID := j.raw, j.Name, j.Client
 	m.mu.Unlock()
 
@@ -736,6 +745,23 @@ func (m *Manager) PublishCtx(parent context.Context, id string, fields map[strin
 		m.mu.Unlock()
 		journal.Add(journal.Event{Kind: "published", Name: name, InfoHash: up.InfoHash, ID: up.ID, Detail: statusLabel(up.Status), Path: j.src.Key(j.Path)})
 
+		// Freeleech demandé : un refus n'annule rien, la release est publiée.
+		if boost {
+			b, berr := env.V3X.Boost(ctx, up.ID)
+			m.mu.Lock()
+			if berr != nil {
+				j.BoostError = boostRefusal(berr)
+			} else {
+				j.Boost = b
+			}
+			kind, detail := "boost_failed", j.BoostError
+			m.mu.Unlock()
+			if berr == nil {
+				kind, detail = "boost", "7 jours offerts, "+thousands(b.Cost)+" jetons débités"
+			}
+			journal.Add(journal.Event{Kind: kind, Name: name, InfoHash: up.InfoHash, ID: up.ID, Detail: detail})
+		}
+
 		// Seed : le .torrent du site (avec ta passkey), dans le client
 		// choisi, sur les fichiers d'origine ou par liens.
 		seedErr := ""
@@ -758,6 +784,38 @@ func (m *Manager) PublishCtx(parent context.Context, id string, fields map[strin
 		m.mu.Unlock()
 	}()
 	return nil
+}
+
+// thousands écrit un nombre à la française (« 2 500 »).
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + " " + s[i:]
+	}
+	return s
+}
+
+// boostRefusal dit en clair pourquoi le site n'a pas activé le freeleech.
+// Rien n'est débité dans ces cas.
+func boostRefusal(err error) string {
+	var ae *v3x.APIError
+	if !errors.As(err, &ae) {
+		return "le freeleech n'a pas pu être activé (" + err.Error() + "), rien n'a été débité"
+	}
+	switch ae.Code {
+	case "insufficient_bonus":
+		return "pas assez de jetons pour le freeleech, rien n'a été débité"
+	case "already_freeleech", "global_freeleech":
+		return "la fiche est déjà en freeleech, rien n'a été débité"
+	case "boost_limit":
+		return "tu as déjà offert 5 freeleech ces 7 derniers jours, rien n'a été débité"
+	case "busy":
+		return "un autre achat de freeleech était en cours sur ton compte, rien n'a été débité"
+	}
+	if ae.Status == http.StatusNotFound {
+		return "le site n'a pas activé le freeleech, rien n'a été débité"
+	}
+	return "le freeleech n'a pas pu être activé (" + ae.Code + "), rien n'a été débité"
 }
 
 // SeedExisting : la release est déjà sur V3X à l'identique (Turias, 22/10/26 :

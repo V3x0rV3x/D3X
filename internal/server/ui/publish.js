@@ -26,6 +26,7 @@ const pub = {
   timer: null,
   shown: false,
   published: false,
+  boost: null, // prix du freeleech de 7 jours et solde, lus sur V3X à l'ouverture d'une fiche
   fromLot: "", // release du Lot ouverte par « Revoir » (sinon vide)
   xsKey: "", // ligne de « Pas sur V3X » d'où vient la release (sinon vide)
   format: "standard", // standard (BBCode) ou html, si V3X l'autorise au membre
@@ -381,6 +382,7 @@ async function choose(path, source, opts) {
     // suivi (ticket n°3, 27/10/26).
     if (old && !old.published && old.id !== j.id) api("/ui/pub/" + old.id + "/cancel", {}).catch(() => { /* rien */ });
     resetForm();
+    loadBoost();
     pub.fromLot = opts && opts.fromLot ? path : "";
     pub.xsKey = (opts && opts.xsKey) || "";
     pub.job = j;
@@ -506,6 +508,8 @@ function resetForm() {
   $("#f-notmdb").checked = false;
   $("#f-team").checked = false;
   $("#f-modified").checked = false;
+  // Jamais gardée d'une release à l'autre : elle dépense des jetons.
+  $("#f-boost").checked = false;
   $("#f-root").value = "";
   fillLeaves("", "");
   $("#tmdb-results").replaceChildren();
@@ -1545,6 +1549,48 @@ function fields() {
   return f;
 }
 
+// ---------- freeleech de 7 jours avec la publication ----------
+
+// Comme la case de la page d'upload du site (suggestion de Nayr) : le prix et
+// le solde sont lus sur V3X à l'ouverture de chaque fiche, pour les afficher
+// avant de publier. Site injoignable ou qui ne connaît pas encore la route :
+// la case ne s'affiche pas.
+const jetons = (n) => Number(n).toLocaleString("fr-FR") + " jetons";
+
+function loadBoost() {
+  pub.boost = null;
+  renderBoost();
+  api("/ui/pub/boost-quote")
+    .then((q) => { pub.boost = q; renderBoost(); })
+    .catch(() => { /* la case reste masquée */ });
+}
+
+function renderBoost() {
+  const q = pub.boost;
+  const box = $("#f-boost");
+  $("#boost-field").classList.toggle("hidden", !q);
+  if (!q) {
+    box.checked = false;
+    return;
+  }
+  let note;
+  let off = true;
+  if (q.globalFreeleech) note = "inutile pendant le freeleech général";
+  else if (q.cost == null) note = "plafond atteint : " + q.max + " freeleech offerts sur " + q.days + " jours";
+  else {
+    off = q.bonusPoints < q.cost;
+    note = jetons(q.cost) + ", tu en as " + Number(q.bonusPoints).toLocaleString("fr-FR") + (off ? " : pas assez" : "");
+  }
+  $("#boost-label").textContent = "Freeleech 7 jours dès la mise en ligne (" + note + ")";
+  box.disabled = off;
+  if (off) box.checked = false;
+}
+
+// Case cochée, et le site a donné un prix.
+function boostOn() {
+  return !!(pub.boost && pub.boost.cost != null && $("#f-boost").checked && !$("#f-boost").disabled);
+}
+
 function askPublish() {
   const f = fields();
   const dl = $("#pub-confirm-list");
@@ -1560,6 +1606,7 @@ function askPublish() {
         : ["Œuvre", pub.tmdb ? pub.tmdb.title + (pub.tmdb.year ? " (" + pub.tmdb.year + ")" : "") : "aucune"],
     ["Taille", fmtSize(pub.job.total)],
     ["Visibilité", f.anonymous === "true" ? "anonyme" : "sous ton pseudo"],
+    ...(boostOn() ? [["Freeleech", "7 jours dès la mise en ligne, " + jetons(pub.boost.cost) + " débités de ton solde V3X"]] : []),
     ...(modifiedOn() ? [["Release modifiée", f.customSources ? f.customSources.split("\n")[0] : "release d'origine non renseignée"]] : []),
     ["Seed", "ajoutée à " + (multiClients() ? "« " + pub.job.clientName + " »" : "ton client") + (pub.job.links ? " par liens dans « " + pub.job.linksDir + " » (original dans « " + pub.job.clientDir + " »)" : " dans « " + pub.job.clientDir + " »")],
   ];
@@ -1573,7 +1620,7 @@ async function doPublish() {
   $("#pub-confirm").close();
   $("#pub-error").classList.add("hidden");
   try {
-    pub.job = await api("/ui/pub/" + pub.job.id + "/publish", { fields: fields() });
+    pub.job = await api("/ui/pub/" + pub.job.id + "/publish", { fields: fields(), boost: boostOn() });
     renderJob();
     pollJob();
     watchPublish();
@@ -1643,12 +1690,16 @@ function renderDone() {
   else seed = "Seed : " + (j.seed.detail || j.seed.status);
   seed += linksOutcome(j);
   const s = el("p", null, seed);
+  // Freeleech demandé avec la publication : offert, ou pourquoi il ne l'est pas.
+  let fl = null;
+  if (j.boost) fl = el("p", null, "Freeleech : 7 jours offerts à ta release, " + jetons(j.boost.cost) + " débités.");
+  else if (j.boostError) fl = el("p", null, "Freeleech : " + j.boostError + ". La release est bien publiée, tu peux l'offrir depuis la fiche.");
   const again = el("button", "btn", "Publier une autre release");
   again.type = "button";
   again.addEventListener("click", cancelJob);
   const row = el("div", "row");
   row.append(a, again);
-  box.append(h, p, s, row);
+  box.append(h, p, s, ...(fl ? [fl] : []), row);
   const reqBox = el("div", "pub-reqs");
   box.append(reqBox);
   if (!pub.reqsFor || pub.reqsFor !== j.id) {

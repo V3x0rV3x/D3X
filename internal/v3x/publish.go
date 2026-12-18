@@ -185,6 +185,46 @@ func (c *Client) Upload(ctx context.Context, torrentName string, raw []byte, fie
 	}
 }
 
+// BoostQuote : le prix du prochain « Freeleech 7 jours » que le membre offre à
+// une de ses releases, comme la case de la page d'upload du site (suggestion
+// de Nayr, forum V3X, 12/26). Le prix monte à chaque freeleech offert sur 7
+// jours glissants. Cost nil : plafond de la semaine atteint.
+type BoostQuote struct {
+	Cost   *int  `json:"cost"`
+	Done   int   `json:"done"`
+	Max    int   `json:"max"`
+	Days   int   `json:"days"`
+	Points int64 `json:"bonusPoints"`
+	// Global : freeleech général en cours, l'achat serait refusé (inutile).
+	Global bool `json:"globalFreeleech"`
+}
+
+// BoostQuote demande le prix et le solde du membre, avant de publier.
+func (c *Client) BoostQuote(ctx context.Context) (*BoostQuote, error) {
+	var q BoostQuote
+	if err := c.doJSON(ctx, nil, http.MethodGet, "/api/d3x/freeleech-boost/quote", nil, &q); err != nil {
+		return nil, err
+	}
+	return &q, nil
+}
+
+// Boosted : ce que le site a débité, et jusqu'à quand la release est en freeleech.
+type Boosted struct {
+	Cost  int    `json:"cost"`
+	Until string `json:"until"`
+}
+
+// Boost offre 7 jours de freeleech à une de SES releases, tout juste publiée
+// (clé « Upload »). Le site débite le prix du moment, ou refuse sans rien
+// débiter : pas assez de jetons, fiche déjà en freeleech, plafond atteint.
+func (c *Client) Boost(ctx context.Context, id string) (*Boosted, error) {
+	var b Boosted
+	if err := c.doJSON(ctx, nil, http.MethodPost, "/api/d3x/torrents/"+url.PathEscape(id)+"/freeleech-boost", struct{}{}, &b); err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
 // OwnTorrent récupère le .torrent d'une de ses propres releases, même en
 // attente de validation (route de l'uploadeur, clé « Upload »).
 func (c *Client) OwnTorrent(ctx context.Context, id string) ([]byte, error) {

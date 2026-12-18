@@ -25,6 +25,7 @@ func (s *Server) routesPublish() {
 	s.mux.HandleFunc("GET /ui/pub/tmdb/{kind}", s.pubTMDB)
 	s.mux.HandleFunc("GET /ui/pub/igdb/{kind}", s.pubIGDB)
 	s.mux.HandleFunc("GET /ui/pub/versions", s.pubVersions)
+	s.mux.HandleFunc("GET /ui/pub/boost-quote", s.pubBoostQuote)
 	s.mux.HandleFunc("POST /ui/pub/preview", s.pubPreview)
 	s.mux.HandleFunc("POST /ui/pub/image", s.pubImage)
 	s.mux.HandleFunc("GET /ui/bbcode.css", s.pubCSS)
@@ -39,6 +40,26 @@ func (s *Server) routesPublish() {
 	s.mux.HandleFunc("POST /ui/pub/{id}/publish", s.pubPublish)
 	s.mux.HandleFunc("POST /ui/pub/{id}/policy", s.pubPolicy)
 	s.mux.HandleFunc("POST /ui/pub/{id}/seed-existing", s.pubSeedExisting)
+}
+
+// pubBoostQuote : le prix du freeleech de 7 jours et le solde du membre, lus
+// sur V3X à l'ouverture d'une fiche pour les afficher à côté de la case, avant
+// de publier. Jamais gardé : le prix monte à chaque achat. Un site qui ne
+// connaît pas la route, ou qui ne répond pas : la case ne s'affiche pas.
+func (s *Server) pubBoostQuote(w http.ResponseWriter, r *http.Request) {
+	c, err := s.v3xClient()
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	q, err := c.BoostQuote(ctx)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, q)
 }
 
 // pubSeedExisting : release déjà sur V3X à l'identique, mise en seed avec ces
@@ -474,6 +495,8 @@ func (s *Server) pubMusic(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pubPublish(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Fields map[string]string `json:"fields"`
+		// Boost : la case « Freeleech 7 jours dès la mise en ligne ».
+		Boost bool `json:"boost"`
 	}
 	if !decode(w, r, 4<<20, &in) {
 		return
@@ -484,7 +507,7 @@ func (s *Server) pubPublish(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("choisis une catégorie"))
 		return
 	}
-	if err := s.publishGuarded(context.Background(), r.PathValue("id"), fields); err != nil {
+	if err := s.publishGuarded(context.Background(), r.PathValue("id"), fields, in.Boost); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}
