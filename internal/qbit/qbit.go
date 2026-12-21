@@ -327,8 +327,12 @@ func (c *Client) Export(ctx context.Context, hash string) ([]byte, error) {
 	b, err := c.call(ctx, http.MethodGet, "/api/v2/torrents/export", url.Values{"hash": {hash}}, nil, "")
 	var he *HTTPError
 	if errors.As(err, &he) && he.Status == http.StatusNotFound {
-		// 404 = route absente (avant 4.5) ou torrent inconnu : on tranche par la version.
-		if v, verr := c.call(ctx, http.MethodGet, "/api/v2/app/webapiVersion", nil, nil, ""); verr == nil && !apiAtLeast(strings.TrimSpace(string(v)), 2, 8) {
+		// 404 = route absente (qBittorrent avant 4.5) ou torrent inconnu. Le numéro
+		// de l'API ne tranche pas : les 4.3 et 4.4 répondent déjà « 2.8.x » sans
+		// avoir cette route (Kvinus et BadBen_11, qBittorrent 4.3.9 de seedbox,
+		// décembre 2026). On demande donc au client s'il connaît ce torrent : s'il
+		// le connaît, c'est la route qui manque.
+		if list, lerr := c.List(ctx, "", []string{hash}); lerr == nil && len(list) > 0 {
 			return nil, ErrNoExport
 		}
 	}

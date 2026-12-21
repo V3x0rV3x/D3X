@@ -171,3 +171,42 @@ func TestIncompleteExt(t *testing.T) {
 		t.Errorf("absente : %v (%v)", on, err)
 	}
 }
+
+// Export sur un qBittorrent d'avant la 4.5 : la route n'existe pas (404) alors
+// que le client connaît le torrent. Le numéro de l'API (« 2.8.2 » sur une
+// 4.3.9) ne le dit pas : c'est la liste des torrents qui tranche.
+func TestExportOldQbit(t *testing.T) {
+	known := true
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			io.WriteString(w, "Ok.")
+		case "/api/v2/app/version":
+			io.WriteString(w, "v4.3.9")
+		case "/api/v2/app/webapiVersion":
+			io.WriteString(w, "2.8.2")
+		case "/api/v2/torrents/info":
+			if known && r.URL.Query().Get("hashes") == "abc" {
+				io.WriteString(w, `[{"hash":"abc","name":"Une.Release"}]`)
+				return
+			}
+			io.WriteString(w, `[]`)
+		default:
+			// Dont /api/v2/torrents/export, absente avant la 4.5.
+			http.NotFound(w, r)
+		}
+	}))
+	defer s.Close()
+	c, _ := New(Options{URL: s.URL})
+	ctx := context.Background()
+	if _, err := c.Export(ctx, "abc"); !errors.Is(err, ErrNoExport) {
+		t.Errorf("torrent connu, route absente : %v, attendu ErrNoExport", err)
+	}
+	// Torrent inconnu du client : l'erreur d'origine reste, pas « trop ancien ».
+	known = false
+	_, err := c.Export(ctx, "abc")
+	var he *HTTPError
+	if errors.Is(err, ErrNoExport) || !errors.As(err, &he) || he.Status != http.StatusNotFound {
+		t.Errorf("torrent inconnu : %v, attendu le 404 d'origine", err)
+	}
+}
