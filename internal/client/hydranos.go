@@ -225,7 +225,8 @@ type hRow struct {
 	MultiFile  bool    `json:"multi_file"`
 	Agent      string  `json:"agent"`
 	Category   string  `json:"category"`
-	// Failed et FailedMsg : le torrent est en erreur, et pourquoi.
+	// Failed : le torrent est en erreur. FailedMsg : pourquoi, ou, sans
+	// erreur, ce que la dernière vérification a constaté (fichiers absents).
 	Failed    bool   `json:"torrent_error"`
 	FailedMsg string `json:"torrent_error_msg"`
 	// IsolatedFrom : le dossier demandé, quand Hydranos a rangé le torrent dans
@@ -248,13 +249,15 @@ func (r hRow) problem() string {
 	msg := strings.Join(strings.Fields(r.FailedMsg), " ")
 	switch {
 	case r.Failed && msg != "":
-		return "Hydranos signale « " + msg + " »"
+		return "Hydranos signale : " + msg
 	case r.IsolatedFrom != "":
 		dir := r.EngineSave
 		if dir == "" {
 			dir = r.SavePath
 		}
-		return "Hydranos l'a mis à part dans « " + dir + " », car un autre torrent a déjà dans « " + r.IsolatedFrom + " » des fichiers du même nom au contenu différent"
+		return "Hydranos l'a rangé à part dans « " + dir + " », car un autre torrent utilise déjà des fichiers du même nom dans « " + r.IsolatedFrom + " »"
+	case msg != "":
+		return "Hydranos signale : " + msg
 	}
 	return ""
 }

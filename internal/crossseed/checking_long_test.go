@@ -94,7 +94,7 @@ func TestStepClientProblem(t *testing.T) {
 	const h = "fedcba9876543210fedcba9876543210fedcba98"
 	for problem, want := range map[string]string{
 		"":              "vérifié à 40,0 % : tes fichiers diffèrent de la release V3X, le torrent reste arrêté",
-		"disque absent": "vérifié à 40,0 % : disque absent, le torrent reste arrêté",
+		"disque absent": "vérifié à 40,0 %, le torrent reste arrêté. disque absent",
 	} {
 		e := &Engine{rows: map[string]*Row{}, watches: map[string]*watch{}, final: map[string]WatchState{}}
 		e.watches[h] = &watch{Key: "k", Name: "Release.Z", Client: "c1", InfoHash: h, Status: StChecking, Since: time.Now(),
@@ -103,5 +103,17 @@ func TestStepClientProblem(t *testing.T) {
 		if st, _ := e.WatchOf(h); st.Status != StFailed || st.Detail != want {
 			t.Errorf("%q : %+v", problem, st)
 		}
+	}
+}
+
+// Vérification jamais lancée : la raison du client suit le conseil.
+func TestStepNeverCheckedProblem(t *testing.T) {
+	isolatedConfig(t)
+	const h = "fedcba9876543210fedcba9876543210fedcba98"
+	e := &Engine{rows: map[string]*Row{}, watches: map[string]*watch{}, final: map[string]WatchState{}}
+	e.watches[h] = &watch{Key: "k", Name: "Release.Z", Client: "c1", InfoHash: h, Status: StChecking, Since: time.Now().Add(-time.Hour), Rechecks: maxRechecks}
+	e.step(context.Background(), &stepClient{}, h, map[string]client.Torrent{h: {Hash: h, Stopped: true, Problem: "Disque absent"}})
+	if st, _ := e.WatchOf(h); st.Status != StFailed || st.Detail != "ton client n'a pas lancé la vérification : relance-la avec « Revérifier ». Disque absent" {
+		t.Errorf("%+v", st)
 	}
 }

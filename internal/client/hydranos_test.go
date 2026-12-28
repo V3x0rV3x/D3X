@@ -715,7 +715,7 @@ func TestHydranosPicksHoardAfterRestart(t *testing.T) {
 }
 
 // Ce qu'Hydranos dit d'un torrent qu'il ne peut pas vérifier : son erreur
-// d'abord, sinon le dossier à part où il l'a rangé.
+// d'abord, sinon le dossier à part où il l'a rangé, sinon sa note.
 func TestHydranosProblem(t *testing.T) {
 	f, c, hash := newFake(t, "4.8.1")
 	f.held["hoard"] = true
@@ -724,9 +724,12 @@ func TestHydranosProblem(t *testing.T) {
 		want  string
 	}{
 		{map[string]interface{}{"isolated_from": nil, "torrent_error": false, "torrent_error_msg": ""}, ""},
-		{map[string]interface{}{"torrent_error": false, "torrent_error_msg": "ancienne"}, ""},
-		{map[string]interface{}{"torrent_error": true, "torrent_error_msg": "permission\n denied", "isolated_from": "/data"}, "Hydranos signale « permission denied »"},
-		{map[string]interface{}{"isolated_from": "/data", "engine_save_path": "/data/R [0123abcd]"}, "Hydranos l'a mis à part dans « /data/R [0123abcd] », car un autre torrent a déjà dans « /data » des fichiers du même nom au contenu différent"},
+		// Fichiers absents : une note, sans que le torrent soit en erreur.
+		{map[string]interface{}{"torrent_error": false, "torrent_error_msg": "cannot find the data"}, "Hydranos signale : cannot find the data"},
+		// Mis à part, son dossier est vide : c'est la mise à part qui l'explique.
+		{map[string]interface{}{"torrent_error": false, "torrent_error_msg": "cannot find the data", "isolated_from": "/data", "engine_save_path": "/data/R [0123abcd]"}, "Hydranos l'a rangé à part dans « /data/R [0123abcd] », car un autre torrent utilise déjà des fichiers du même nom dans « /data »"},
+		{map[string]interface{}{"torrent_error": true, "torrent_error_msg": "permission\n denied", "isolated_from": "/data"}, "Hydranos signale : permission denied"},
+		{map[string]interface{}{"isolated_from": "/data", "engine_save_path": "/data/R [0123abcd]"}, "Hydranos l'a rangé à part dans « /data/R [0123abcd] », car un autre torrent utilise déjà des fichiers du même nom dans « /data »"},
 	} {
 		f.mu.Lock()
 		f.extra = x.extra
