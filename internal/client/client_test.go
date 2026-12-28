@@ -312,6 +312,10 @@ func TestRTorrent(t *testing.T) {
 			io.WriteString(w, xmlResp([]interface{}{[]interface{}{"a.mkv", 1000}}))
 		case "d.is_multi_file":
 			io.WriteString(w, xmlResp(1))
+		case "d.name":
+			io.WriteString(w, xmlResp("Release.Test"))
+		case "d.size_bytes":
+			io.WriteString(w, xmlResp(1000))
 		case "load.raw":
 			loaded = params
 			io.WriteString(w, xmlResp(0))
@@ -348,9 +352,16 @@ func TestRTorrent(t *testing.T) {
 	if rtLabel("100%") != "100%" {
 		t.Fatal("rtLabel : une étiquette qui ne se décode pas doit rester telle quelle")
 	}
+	calls = nil
 	files, total, err := c.Files(ctx, hash)
 	if err != nil || total != 1000 || len(files) != 1 || files[0].Path != "Release.Test/a.mkv" {
 		t.Fatalf("fichiers : %v %d %v", files, total, err)
+	}
+	// Une analyse lit les fichiers de chaque torrent : jamais tout le client.
+	for _, m := range calls {
+		if m == "d.multicall2" {
+			t.Fatalf("Files relit la liste entière : %v", calls)
+		}
 	}
 	// Déjà dans le client (même info-hash) : refusé sans rien envoyer.
 	if err := c.Add(ctx, "x.torrent", raw, AddOptions{SavePath: "/home/box/dl"}); err != ErrAlreadyThere {
@@ -403,6 +414,9 @@ func TestRTorrentAddAndFault(t *testing.T) {
 	}
 	if len(loaded) != 4 || loaded[0] != "" || loaded[1] != string(raw) || loaded[2] != `d.directory.set="/home/box/dl \"a\""` || loaded[3] != `d.custom1.set="D3X"` {
 		t.Fatalf("load.raw : %q", loaded)
+	}
+	if _, _, err := c.Files(ctx, "abc"); err == nil || err.Error() != "torrent introuvable" {
+		t.Fatalf("fichiers d'un torrent absent : %v", err)
 	}
 	if err := c.Start(ctx, "abc"); err == nil || !strings.Contains(err.Error(), "Could not find info-hash") {
 		t.Fatalf("erreur XML-RPC : %v", err)
