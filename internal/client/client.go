@@ -77,6 +77,13 @@ type IncompleteMarker interface {
 	IncompleteExt(ctx context.Context) (bool, error)
 }
 
+// Completer : le client ajoute avec l'interdiction de télécharger (Hydranos :
+// « seed only »). StartIncomplete la lève puis démarre : seulement pour une
+// release que le membre a demandé de compléter. Start ne la lève jamais.
+type Completer interface {
+	StartIncomplete(ctx context.Context, hash string) error
+}
+
 // Client est un client torrent.
 type Client interface {
 	// Kind nomme le client (« qBittorrent »…).

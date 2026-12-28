@@ -225,6 +225,9 @@ type hRow struct {
 	MultiFile  bool    `json:"multi_file"`
 	Agent      string  `json:"agent"`
 	Category   string  `json:"category"`
+	// SeedOnly : le torrent sert ce qu'il a, sans jamais télécharger ni écrire
+	// (Hydranos 4.12).
+	SeedOnly bool `json:"seed_only"`
 	// Tags : null pour un torrent sans étiquette.
 	Tags []string `json:"tags"`
 	// ContentPath : le dossier commun des fichiers (celui du renommage), quand
@@ -559,7 +562,11 @@ func (h *hydranos) Add(ctx context.Context, name string, raw []byte, o AddOption
 	// la course et pas pour seeder longtemps. Un cross-seed est un seed long.
 	// Si aucun moteur n'a le rôle hoard, Hydranos refuse (400) avec un message
 	// que l'ajout remonte tel quel.
-	fields := [][2]string{{"paused", "true"}, {"create_subfolder", "false"}, {"mode", "hoard"}}
+	// seed_only : le torrent naît avec l'interdiction de télécharger. Même
+	// démarré à la main dans Hydranos sous 100 %, il sert ce qu'il a et n'écrit
+	// jamais dans les fichiers du membre. Hydranos d'avant la 4.12 ignore le
+	// champ : D3X le surveille comme avant.
+	fields := [][2]string{{"paused", "true"}, {"create_subfolder", "false"}, {"mode", "hoard"}, {"seed_only", "true"}}
 	if o.SavePath != "" {
 		fields = append(fields, [2]string{"savepath", o.SavePath})
 	}
@@ -636,6 +643,26 @@ func (h *hydranos) pause(ctx context.Context, hash string, paused bool) error {
 
 func (h *hydranos) Start(ctx context.Context, hash string) error { return h.pause(ctx, hash, false) }
 func (h *hydranos) Stop(ctx context.Context, hash string) error  { return h.pause(ctx, hash, true) }
+
+// StartIncomplete démarre une release à compléter : l'interdiction de
+// télécharger est levée sur la copie de D3X, puis elle démarre. Si la levée
+// est refusée, rien ne démarre.
+func (h *hydranos) StartIncomplete(ctx context.Context, hash string) error {
+	c, err := h.find(ctx, hash)
+	if err != nil {
+		return err
+	}
+	if c.row.SeedOnly {
+		code, data, err := h.do(ctx, http.MethodPost, "/api/torrents/"+url.PathEscape(c.row.Hash)+"/seed-only", url.Values{"engine": {c.engine}}, "application/json", strings.NewReader(`{"seed_only":false}`))
+		if err != nil {
+			return err
+		}
+		if code/100 != 2 {
+			return httpFailure(code, data)
+		}
+	}
+	return h.pause(ctx, hash, false)
+}
 
 // RemoveKeepFiles retire la copie de D3X, jamais les fichiers : delete_files
 // n'est pas envoyé (absent, Hydranos les garde). Un torrent qui n'y est plus

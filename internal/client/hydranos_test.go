@@ -43,6 +43,10 @@ type fakeHydranos struct {
 	// « checking_files », un POST verify répond succès sans rien changer.
 	hold    bool
 	verifyN int // POST verify reçus
+	// « seed only » du torrent ; lifts : levées reçues ; noLift : refusées.
+	seedOnly bool
+	lifts    []string
+	noLift   bool
 }
 
 func (f *fakeHydranos) row(engine string) map[string]interface{} {
@@ -58,7 +62,7 @@ func (f *fakeHydranos) row(engine string) map[string]interface{} {
 		"info_hash": f.hash, "name": "Release.Test", "state": state, "progress": 1.0,
 		"total_size": 1000, "save_path": "/categorie", "engine_save_path": "/data", "tracker_host": f.tracker,
 		"user_paused": paused, "multi_file": !f.mono, "agent": "local-" + engine,
-		"content_folder": f.contentFolder,
+		"content_folder": f.contentFolder, "seed_only": f.seedOnly,
 	}
 	if f.hold {
 		row["progress"] = 0.0
@@ -116,6 +120,7 @@ func (f *fakeHydranos) handler(t *testing.T) http.Handler {
 				return
 			}
 			f.held["hoard"] = true
+			f.seedOnly = f.upload["seed_only"] == "true"
 			reply(200, map[string]string{"info_hash": f.hash, "name": "Release.Test", "engine": "hoard", "mode": "hoard"})
 		case strings.HasPrefix(p, "/api/hoard/torrents/"+f.hash) || strings.HasPrefix(p, "/api/race/torrents/"+f.hash):
 			role := strings.Split(p, "/")[2]
@@ -149,6 +154,16 @@ func (f *fakeHydranos) handler(t *testing.T) http.Handler {
 				}
 			}
 			reply(200, map[string]interface{}{"files": files})
+		case p == "/api/torrents/"+f.hash+"/seed-only" && r.Method == http.MethodPost:
+			if f.noLift {
+				reply(500, map[string]string{"error": "store refused"})
+				return
+			}
+			var b map[string]bool
+			json.NewDecoder(r.Body).Decode(&b)
+			f.seedOnly = b["seed_only"]
+			f.lifts = append(f.lifts, engine)
+			reply(200, map[string]interface{}{"info_hash": f.hash})
 		case p == "/api/torrents/"+f.hash+"/files/rename":
 			if f.version < "4.6" {
 				w.WriteHeader(404) // route inconnue : axum répond 404 sans corps
@@ -706,5 +721,39 @@ func TestHydranosPicksHoardAfterRestart(t *testing.T) {
 	}
 	if len(f.removed) != 1 || f.removed[0] != "hoard|engine=hoard" || !f.held["race"] {
 		t.Fatalf("retrait : %v, race encore là : %v", f.removed, f.held["race"])
+	}
+}
+
+// Un ajout naît « seed only » : un démarrage ordinaire ne lève jamais
+// l'interdiction de télécharger. Seule une release à compléter la lève, sur la
+// copie de D3X, et ne démarre pas si la levée est refusée.
+func TestHydranosSeedOnly(t *testing.T) {
+	raw, _ := sampleTorrent(t)
+	f, c, hash := newFake(t, "4.12.0")
+	ctx := context.Background()
+	if err := c.Add(ctx, "x.torrent", raw, AddOptions{SavePath: "/data"}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.paused["hoard"] = true
+	f.mu.Unlock()
+	if f.upload["seed_only"] != "true" {
+		t.Fatalf("champs envoyés : %v", f.upload)
+	}
+	if err := c.Start(ctx, hash); err != nil || !f.seedOnly || len(f.lifts) != 0 {
+		t.Fatalf("démarrage ordinaire : %v, seed only %v, levées %v", err, f.seedOnly, f.lifts)
+	}
+	f.mu.Lock()
+	f.paused["hoard"], f.noLift = true, true
+	f.mu.Unlock()
+	cp := c.(Completer)
+	if err := cp.StartIncomplete(ctx, hash); err == nil || !f.paused["hoard"] {
+		t.Fatalf("levée refusée : %v, à l'arrêt %v", err, f.paused["hoard"])
+	}
+	f.mu.Lock()
+	f.noLift = false
+	f.mu.Unlock()
+	if err := cp.StartIncomplete(ctx, hash); err != nil || f.seedOnly || f.paused["hoard"] || len(f.lifts) != 1 || f.lifts[0] != "hoard" {
+		t.Fatalf("à compléter : %v, seed only %v, à l'arrêt %v, levées %v", err, f.seedOnly, f.paused["hoard"], f.lifts)
 	}
 }
