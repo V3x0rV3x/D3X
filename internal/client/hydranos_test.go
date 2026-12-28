@@ -43,6 +43,9 @@ type fakeHydranos struct {
 	// « checking_files », un POST verify répond succès sans rien changer.
 	hold    bool
 	verifyN int // POST verify reçus
+	// Vérification en cours : progress reste à held0, checking_progress avance.
+	check *float64
+	held0 float64
 }
 
 func (f *fakeHydranos) row(engine string) map[string]interface{} {
@@ -62,6 +65,9 @@ func (f *fakeHydranos) row(engine string) map[string]interface{} {
 	}
 	if f.hold {
 		row["progress"] = 0.0
+	}
+	if f.check != nil {
+		row["state"], row["progress"], row["checking_progress"] = "checking_files", f.held0, *f.check
 	}
 	if f.content != "" {
 		row["content_path"] = f.content
@@ -92,6 +98,12 @@ func (f *fakeHydranos) handler(t *testing.T) http.Handler {
 			reply(200, map[string]interface{}{"version": f.version})
 		case p == "/api/engines":
 			reply(200, []map[string]interface{}{{"id": "race", "role": "race"}, {"id": "hoard", "role": "hoard"}})
+		case strings.HasPrefix(p, "/api/engines/") && strings.HasSuffix(p, "/page"):
+			e, rows := strings.Split(p, "/")[3], []map[string]interface{}{}
+			if f.held[e] {
+				rows = append(rows, f.row(e))
+			}
+			reply(200, map[string]interface{}{"filtered": len(rows), "rows": rows})
 		case p == "/api/torrents/upload" && r.Method == http.MethodPost:
 			if err := r.ParseMultipartForm(1 << 20); err != nil {
 				reply(400, map[string]string{"error": "multipart"})
@@ -706,5 +718,34 @@ func TestHydranosPicksHoardAfterRestart(t *testing.T) {
 	}
 	if len(f.removed) != 1 || f.removed[0] != "hoard|engine=hoard" || !f.held["race"] {
 		t.Fatalf("retrait : %v, race encore là : %v", f.removed, f.held["race"])
+	}
+}
+
+// Pendant une vérification, Hydranos garde progress tel quel et donne
+// l'avancement dans checking_progress : c'est lui que suit la surveillance
+// (torrent demandé par son hash). La liste entière garde progress : une copie
+// complète que l'on revérifie n'y devient pas incomplète.
+func TestHydranosCheckProgress(t *testing.T) {
+	f, c, hash := newFake(t, "4.8.1")
+	ctx := context.Background()
+	at := 0.42
+	f.mu.Lock()
+	f.held["hoard"], f.check, f.held0 = true, &at, 1
+	f.mu.Unlock()
+	l, err := c.List(ctx, []string{hash})
+	if err != nil || len(l) != 1 || !l[0].Checking || l[0].Progress != 0.42 {
+		t.Fatalf("torrent suivi : %+v %v", l, err)
+	}
+	all, err := c.List(ctx, nil)
+	if err != nil || len(all) != 1 || !all[0].Checking || all[0].Progress != 1 {
+		t.Fatalf("liste entière : %+v %v", all, err)
+	}
+	// Verdict rendu : progress fait foi.
+	f.mu.Lock()
+	f.check = nil
+	f.paused["hoard"] = true
+	f.mu.Unlock()
+	if l, err = c.List(ctx, []string{hash}); err != nil || l[0].Checking || l[0].Progress != 1 {
+		t.Fatalf("après la vérification : %+v %v", l, err)
 	}
 }
