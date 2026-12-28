@@ -43,6 +43,8 @@ type fakeHydranos struct {
 	// « checking_files », un POST verify répond succès sans rien changer.
 	hold    bool
 	verifyN int // POST verify reçus
+	// Champs ajoutés tels quels aux lignes (erreur, mise à part…).
+	extra map[string]interface{}
 }
 
 func (f *fakeHydranos) row(engine string) map[string]interface{} {
@@ -62,6 +64,9 @@ func (f *fakeHydranos) row(engine string) map[string]interface{} {
 	}
 	if f.hold {
 		row["progress"] = 0.0
+	}
+	for k, v := range f.extra {
+		row[k] = v
 	}
 	if f.content != "" {
 		row["content_path"] = f.content
@@ -706,5 +711,29 @@ func TestHydranosPicksHoardAfterRestart(t *testing.T) {
 	}
 	if len(f.removed) != 1 || f.removed[0] != "hoard|engine=hoard" || !f.held["race"] {
 		t.Fatalf("retrait : %v, race encore là : %v", f.removed, f.held["race"])
+	}
+}
+
+// Ce qu'Hydranos dit d'un torrent qu'il ne peut pas vérifier : son erreur
+// d'abord, sinon le dossier à part où il l'a rangé.
+func TestHydranosProblem(t *testing.T) {
+	f, c, hash := newFake(t, "4.8.1")
+	f.held["hoard"] = true
+	for _, x := range []struct {
+		extra map[string]interface{}
+		want  string
+	}{
+		{map[string]interface{}{"isolated_from": nil, "torrent_error": false, "torrent_error_msg": ""}, ""},
+		{map[string]interface{}{"torrent_error": false, "torrent_error_msg": "ancienne"}, ""},
+		{map[string]interface{}{"torrent_error": true, "torrent_error_msg": "permission\n denied", "isolated_from": "/data"}, "Hydranos signale « permission denied »"},
+		{map[string]interface{}{"isolated_from": "/data", "engine_save_path": "/data/R [0123abcd]"}, "Hydranos l'a mis à part dans « /data/R [0123abcd] », car un autre torrent a déjà dans « /data » des fichiers du même nom au contenu différent"},
+	} {
+		f.mu.Lock()
+		f.extra = x.extra
+		f.mu.Unlock()
+		l, err := c.List(context.Background(), []string{hash})
+		if err != nil || len(l) != 1 || l[0].Problem != x.want {
+			t.Errorf("%v : %+v %v", x.extra, l, err)
+		}
 	}
 }

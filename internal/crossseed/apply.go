@@ -437,7 +437,11 @@ func (e *Engine) step(ctx context.Context, q client.Client, h string, byHash map
 			e.mu.Unlock()
 			return
 		}
-		set(StFailed, "vérifié à "+pct(t.Progress)+" : tes fichiers diffèrent de la release V3X, le torrent reste arrêté")
+		why := "tes fichiers diffèrent de la release V3X"
+		if t.Problem != "" {
+			why = t.Problem // le client sait mieux que nous
+		}
+		set(StFailed, "vérifié à "+pct(t.Progress)+" : "+why+", le torrent reste arrêté")
 		journal.Add(journal.Event{Kind: "crossseed_failed", Name: w.Name, InfoHash: h, ID: w.ID, Detail: w.Detail})
 	default:
 		// Jamais vu en vérification : la demande s'est perdue (client pas encore
@@ -475,7 +479,11 @@ func (e *Engine) step(ctx context.Context, q client.Client, h string, byHash map
 			e.mu.Unlock()
 			return
 		}
-		set(StFailed, "ton client n'a pas lancé la vérification : relance-la avec « Revérifier »")
+		why := "ton client n'a pas lancé la vérification"
+		if t.Problem != "" {
+			why += " (" + t.Problem + ")"
+		}
+		set(StFailed, why+" : relance-la avec « Revérifier »")
 		journal.Add(journal.Event{Kind: "crossseed_failed", Name: w.Name, InfoHash: h, ID: w.ID, Detail: w.Detail})
 	}
 }

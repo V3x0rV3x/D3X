@@ -46,6 +46,9 @@ type Torrent struct {
 	// (qBittorrent). Un torrent multi-fichiers sans dossier racine y a son
 	// ContentPath : ce n'est pas un dossier de release.
 	SavePath string
+	// Problem : ce que le client dit empêcher la vérification d'aboutir (erreur
+	// de disque, torrent mis à part), en une phrase ; vide s'il n'en dit rien.
+	Problem string
 }
 
 // AddOptions règle un ajout (toujours à l'arrêt).

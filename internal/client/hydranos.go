@@ -225,6 +225,12 @@ type hRow struct {
 	MultiFile  bool    `json:"multi_file"`
 	Agent      string  `json:"agent"`
 	Category   string  `json:"category"`
+	// Failed et FailedMsg : le torrent est en erreur, et pourquoi.
+	Failed    bool   `json:"torrent_error"`
+	FailedMsg string `json:"torrent_error_msg"`
+	// IsolatedFrom : le dossier demandé, quand Hydranos a rangé le torrent dans
+	// un dossier à part. Seulement dans le détail d'un torrent.
+	IsolatedFrom string `json:"isolated_from"`
 	// Tags : null pour un torrent sans étiquette.
 	Tags []string `json:"tags"`
 	// ContentPath : le dossier commun des fichiers (celui du renommage), quand
@@ -235,6 +241,22 @@ type hRow struct {
 	// qu'Hydranos ne le sait pas (torrent d'avant le réglage) : on suppose le
 	// dossier, comme lui.
 	ContentFolder *bool `json:"content_folder"`
+}
+
+// problem : ce qu'Hydranos dit du torrent quand il ne peut pas le vérifier.
+func (r hRow) problem() string {
+	msg := strings.Join(strings.Fields(r.FailedMsg), " ")
+	switch {
+	case r.Failed && msg != "":
+		return "Hydranos signale « " + msg + " »"
+	case r.IsolatedFrom != "":
+		dir := r.EngineSave
+		if dir == "" {
+			dir = r.SavePath
+		}
+		return "Hydranos l'a mis à part dans « " + dir + " », car un autre torrent a déjà dans « " + r.IsolatedFrom + " » des fichiers du même nom au contenu différent"
+	}
+	return ""
 }
 
 func (r hRow) torrent() Torrent {
@@ -264,6 +286,7 @@ func (r hRow) torrent() Torrent {
 		Category:    r.Category,
 		Tags:        tagList(r.Tags),
 		SavePath:    dir,
+		Problem:     r.problem(),
 	}
 	if r.Tracker != "" {
 		// Un seul hôte donné par torrent : la liste peut être incomplète.

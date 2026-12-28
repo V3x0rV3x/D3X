@@ -86,3 +86,22 @@ func TestStepAutoManage(t *testing.T) {
 		}
 	}
 }
+
+// Vérification sous 100 % : la raison que donne le client, s'il en a une,
+// remplace « tes fichiers diffèrent ».
+func TestStepClientProblem(t *testing.T) {
+	isolatedConfig(t)
+	const h = "fedcba9876543210fedcba9876543210fedcba98"
+	for problem, want := range map[string]string{
+		"":              "vérifié à 40,0 % : tes fichiers diffèrent de la release V3X, le torrent reste arrêté",
+		"disque absent": "vérifié à 40,0 % : disque absent, le torrent reste arrêté",
+	} {
+		e := &Engine{rows: map[string]*Row{}, watches: map[string]*watch{}, final: map[string]WatchState{}}
+		e.watches[h] = &watch{Key: "k", Name: "Release.Z", Client: "c1", InfoHash: h, Status: StChecking, Since: time.Now(),
+			SawChecking: true, CheckMoved: true, EndAt: time.Now().Add(-time.Hour), EndProgress: 0.4}
+		e.step(context.Background(), &stepClient{}, h, map[string]client.Torrent{h: {Hash: h, Progress: 0.4, Stopped: true, Problem: problem}})
+		if st, _ := e.WatchOf(h); st.Status != StFailed || st.Detail != want {
+			t.Errorf("%q : %+v", problem, st)
+		}
+	}
+}
