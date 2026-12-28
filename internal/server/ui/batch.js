@@ -331,7 +331,11 @@ function lotRows(list) {
   }
   // Tout ce que lit lotRow en dehors de la release.
   const common = JSON.stringify([lot.running, lot.tagged, lot.skipTags, proposed.size]);
-  const rows = list.slice(0, lot.shown).map((e) => {
+  const drawn = list.slice(0, lot.shown);
+  // La release en cours se voit toujours, même plus loin dans la liste.
+  const now = lot.running ? list.findIndex((e) => e.path === lot.current) : -1;
+  if (now >= lot.shown) drawn.push(list[now]);
+  const rows = drawn.map((e) => {
     const sig = JSON.stringify(e) + (e.path === lot.current) + common;
     let d = lotDrawn.get(e);
     if (!d || d.sig !== sig) {
