@@ -30,3 +30,24 @@ func TestIsHydranos(t *testing.T) {
 		srv.Close()
 	}
 }
+
+// Un Hydranos réglé sur un port de qBittorrent n'est pas pris pour lui : sa
+// page d'accueil cite pourtant qBittorrent.
+func TestIsQbitNotHydranos(t *testing.T) {
+	for home, want := range map[string]bool{
+		"<title>qBittorrent WebUI</title>":                                           true,
+		"<title>Hydranos - Torrent Daemon</title><p>importer depuis qBittorrent</p>": false,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			io.WriteString(w, home)
+		}))
+		if got := isQbit(srv.Client(), srv.URL); got != want {
+			t.Errorf("%s : %v", home, got)
+		}
+		srv.Close()
+	}
+}

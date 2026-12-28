@@ -75,7 +75,8 @@ func isQbit(hc *http.Client, base string) bool {
 	}
 	home := readSome(resp.Body)
 	resp.Body.Close()
-	return strings.Contains(home, "qBittorrent")
+	// Hydranos cite qBittorrent dans sa page d'accueil et répond à son API.
+	return strings.Contains(home, "qBittorrent") && !strings.Contains(home, hydranosTitle)
 }
 
 func isTransmission(hc *http.Client, base string) bool {
@@ -97,6 +98,9 @@ func isDeluge(hc *http.Client, base string) bool {
 	return strings.Contains(body, `"result"`) && strings.Contains(body, `"id"`)
 }
 
+// hydranosTitle : le début du titre de la page d'accueil d'Hydranos.
+const hydranosTitle = "<title>Hydranos"
+
 // isHydranos : sa page d'accueil, servie sans clé, porte son nom dans le titre.
 // Pas /api/v2 : il y répond comme un qBittorrent.
 func isHydranos(hc *http.Client, base string) bool {
@@ -106,5 +110,5 @@ func isHydranos(hc *http.Client, base string) bool {
 	}
 	home := readSome(resp.Body)
 	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK && strings.Contains(home, "<title>Hydranos")
+	return resp.StatusCode == http.StatusOK && strings.Contains(home, hydranosTitle)
 }
