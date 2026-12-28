@@ -660,21 +660,38 @@ func (h *hydranos) Stop(ctx context.Context, hash string) error  { return h.paus
 // StartIncomplete démarre une release à compléter : l'interdiction de
 // télécharger est levée sur la copie de D3X, puis elle démarre. Si la levée
 // est refusée, rien ne démarre.
-func (h *hydranos) StartIncomplete(ctx context.Context, hash string) error {
+func (h *hydranos) StartIncomplete(ctx context.Context, hash string) (bool, error) {
 	c, err := h.find(ctx, hash)
+	if err != nil {
+		return false, err
+	}
+	if c.row.SeedOnly {
+		if err := h.setSeedOnly(ctx, c, false); err != nil {
+			return false, err
+		}
+	}
+	return c.row.SeedOnly, h.pause(ctx, hash, false)
+}
+
+// BlockDownload remet l'interdiction de télécharger sur la copie de D3X.
+func (h *hydranos) BlockDownload(ctx context.Context, hash string) error {
+	c, err := h.find(ctx, hash)
+	if err != nil || c.row.SeedOnly {
+		return err
+	}
+	return h.setSeedOnly(ctx, c, true)
+}
+
+func (h *hydranos) setSeedOnly(ctx context.Context, c hCopy, on bool) error {
+	body, _ := json.Marshal(map[string]bool{"seed_only": on})
+	code, data, err := h.do(ctx, http.MethodPost, "/api/torrents/"+url.PathEscape(c.row.Hash)+"/seed-only", url.Values{"engine": {c.engine}}, "application/json", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	if c.row.SeedOnly {
-		code, data, err := h.do(ctx, http.MethodPost, "/api/torrents/"+url.PathEscape(c.row.Hash)+"/seed-only", url.Values{"engine": {c.engine}}, "application/json", strings.NewReader(`{"seed_only":false}`))
-		if err != nil {
-			return err
-		}
-		if code/100 != 2 {
-			return httpFailure(code, data)
-		}
+	if code/100 != 2 {
+		return httpFailure(code, data)
 	}
-	return h.pause(ctx, hash, false)
+	return nil
 }
 
 // RemoveKeepFiles retire la copie de D3X, jamais les fichiers : delete_files

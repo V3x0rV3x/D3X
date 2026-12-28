@@ -208,6 +208,13 @@ type Progress struct {
 	At   time.Time `json:"at,omitempty"`
 }
 
+// openTorrent : une release à compléter, autorisée à télécharger le temps de
+// finir (voir reblock.go).
+type openTorrent struct {
+	Client    string    `json:"client,omitempty"`
+	MissSince time.Time `json:"missSince,omitempty"`
+}
+
 // watch est un ajout que D3X surveille jusqu'à la fin de la vérification.
 type watch struct {
 	// Client : l'identifiant du client où l'ajout a été fait (vide : le
@@ -262,8 +269,9 @@ type Engine struct {
 	version  int // incrémenté à chaque changement des lignes
 	queue    []string
 	current  string
-	watches  map[string]*watch     // par info-hash V3X
-	final    map[string]WatchState // dernier état connu des ajouts terminés
+	watches  map[string]*watch       // par info-hash V3X
+	open     map[string]*openTorrent // releases à compléter autorisées à télécharger (reblock.go)
+	final    map[string]WatchState   // dernier état connu des ajouts terminés
 	cancel   context.CancelFunc
 	applying bool
 	linker   Linker

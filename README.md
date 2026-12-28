@@ -286,7 +286,7 @@ Chaque version publie `checksums.txt` (l'empreinte SHA-256 de chaque fichier) et
 | Transmission | `http://127.0.0.1:9091` | Préférences ▸ Distant. L'adresse de l'interface web (`…:9091/transmission/web/`) convient aussi. Dans Docker, un refus vient souvent de la liste blanche de Transmission (`rpc-whitelist`, `rpc-host-whitelist` ; variables `WHITELIST` et `HOST_WHITELIST` de l'image linuxserver) : D3X le dit. |
 | Deluge | `http://127.0.0.1:8112` | greffon WebUI (mot de passe seul) |
 | rTorrent | `https://ta-seedbox/RPC2` | XML-RPC, avec l'identification de la seedbox |
-| Hydranos | `http://127.0.0.1:8199` | sa clé API dans le champ « Clé API » (pas d'utilisateur) ; Hydranos 4.8.1 ou plus requis. À partir de la 4.12, D3X ajoute en « seed only » : même démarré à la main sous 100 %, le torrent ne télécharge rien et ne touche pas à tes fichiers. Seule une release **À compléter** lève cette interdiction |
+| Hydranos | `http://127.0.0.1:8199` | sa clé API dans le champ « Clé API » (pas d'utilisateur) ; Hydranos 4.8.1 ou plus requis. À partir de la 4.12, D3X ajoute en « seed only » : même démarré à la main sous 100 %, le torrent ne télécharge rien et ne touche pas à tes fichiers. Seule une release **À compléter** lève cette interdiction, le temps de se compléter |
 
 Seedbox qui demande d'abord une identification du serveur (une fenêtre « identifiez-vous » avant même qBittorrent) : D3X y présente le pseudo et le mot de passe des champs du client. Inutile de les écrire dans l'adresse.
 

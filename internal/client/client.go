@@ -80,8 +80,11 @@ type IncompleteMarker interface {
 // Completer : le client ajoute avec l'interdiction de télécharger (Hydranos :
 // « seed only »). StartIncomplete la lève puis démarre : seulement pour une
 // release que le membre a demandé de compléter. Start ne la lève jamais.
+// lifted : l'interdiction a été levée, même si le démarrage a échoué ensuite ;
+// BlockDownload la remet, une fois la release complète.
 type Completer interface {
-	StartIncomplete(ctx context.Context, hash string) error
+	StartIncomplete(ctx context.Context, hash string) (lifted bool, err error)
+	BlockDownload(ctx context.Context, hash string) error
 }
 
 // Client est un client torrent.

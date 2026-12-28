@@ -93,7 +93,11 @@ type completeClient struct {
 	completes int
 }
 
-func (c *completeClient) StartIncomplete(context.Context, string) error { c.completes++; return nil }
+func (c *completeClient) StartIncomplete(context.Context, string) (bool, error) {
+	c.completes++
+	return true, nil
+}
+func (c *completeClient) BlockDownload(context.Context, string) error { return nil }
 
 // Sous 100 %, seul un ajout « à compléter » a le droit de télécharger ; un
 // cross-seed ordinaire reste à l'arrêt, et un ajout complet démarre sans que

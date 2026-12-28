@@ -747,14 +747,25 @@ func TestHydranosSeedOnly(t *testing.T) {
 	f.paused["hoard"], f.noLift = true, true
 	f.mu.Unlock()
 	cp := c.(Completer)
-	if err := cp.StartIncomplete(ctx, hash); err == nil || !f.paused["hoard"] {
-		t.Fatalf("levée refusée : %v, à l'arrêt %v", err, f.paused["hoard"])
+	if lifted, err := cp.StartIncomplete(ctx, hash); err == nil || lifted || !f.paused["hoard"] {
+		t.Fatalf("levée refusée : %v %v, à l'arrêt %v", lifted, err, f.paused["hoard"])
 	}
 	f.mu.Lock()
 	f.noLift = false
 	f.mu.Unlock()
-	if err := cp.StartIncomplete(ctx, hash); err != nil || f.seedOnly || f.paused["hoard"] || len(f.lifts) != 1 || f.lifts[0] != "hoard" {
+	if lifted, err := cp.StartIncomplete(ctx, hash); err != nil || !lifted || f.seedOnly || f.paused["hoard"] || len(f.lifts) != 1 || f.lifts[0] != "hoard" {
 		t.Fatalf("à compléter : %v, seed only %v, à l'arrêt %v, levées %v", err, f.seedOnly, f.paused["hoard"], f.lifts)
+	}
+}
+
+// Une fois la release complète, l'interdiction est remise sur la copie de D3X.
+func TestHydranosBlockDownload(t *testing.T) {
+	f, c, hash := newFake(t, "4.12.0")
+	f.held["hoard"] = true
+	for range 2 { // la seconde fois, déjà remise : rien à envoyer
+		if err := c.(Completer).BlockDownload(context.Background(), hash); err != nil || !f.seedOnly || len(f.lifts) != 1 {
+			t.Fatalf("remise : %v, seed only %v, demandes %v", err, f.seedOnly, f.lifts)
+		}
 	}
 }
 
