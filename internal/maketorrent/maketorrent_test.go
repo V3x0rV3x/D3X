@@ -177,12 +177,19 @@ func TestSymlinkSameFolder(t *testing.T) {
 			t.Skip("liens symboliques indisponibles ici : ", err)
 		}
 	}
-	p, err := Scan(dir, nil)
-	if err != nil {
+	// Aussi par un lien vers la racine : les chemins lus diffèrent des vrais.
+	root := filepath.Join(filepath.Dir(dir), "racine-lien")
+	if err := os.Symlink(dir, root); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Files) != 1 || p.Files[0].Rel != "a-lien/v.mkv" || len(p.Skipped) != 2 {
-		t.Fatalf("dossier compté plusieurs fois : %+v, écartés %v", p.Files, p.Skipped)
+	for _, from := range []string{dir, root} {
+		p, err := Scan(from, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Files) != 1 || p.Files[0].Rel != "a-lien/v.mkv" || len(p.Skipped) != 2 {
+			t.Fatalf("%s : dossier compté plusieurs fois : %+v, écartés %v", from, p.Files, p.Skipped)
+		}
 	}
 }
 
