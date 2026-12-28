@@ -29,6 +29,7 @@ func Detect() []Found {
 		{"qbittorrent", "qBittorrent", "http://127.0.0.1:8090", isQbit},
 		{"transmission", "Transmission", "http://127.0.0.1:9091", isTransmission},
 		{"deluge", "Deluge", "http://127.0.0.1:8112", isDeluge},
+		{"hydranos", "Hydranos", "http://127.0.0.1:8199", isHydranos},
 	}
 	var (
 		mu  sync.Mutex
@@ -94,4 +95,16 @@ func isDeluge(hc *http.Client, base string) bool {
 	body := readSome(resp.Body)
 	resp.Body.Close()
 	return strings.Contains(body, `"result"`) && strings.Contains(body, `"id"`)
+}
+
+// isHydranos : sa page d'accueil, servie sans clé, porte son nom dans le titre.
+// Pas /api/v2 : il y répond comme un qBittorrent.
+func isHydranos(hc *http.Client, base string) bool {
+	resp, err := hc.Get(base + "/")
+	if err != nil {
+		return false
+	}
+	home := readSome(resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK && strings.Contains(home, "<title>Hydranos")
 }
