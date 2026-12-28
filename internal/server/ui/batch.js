@@ -23,6 +23,8 @@ const lot = {
   skipSet: new Set(), // le même, en minuscules
   tagged: false, // étiquettes à ne jamais publier réglées et au moins un client : la colonne « Étiquettes » s'affiche
   tagsWarn: "", // un client n'a pas répondu : ses étiquettes manquent
+  shown: 0, // lignes affichées au plus (lotRows)
+  view: "", // onglet, tri et dossier affichés : en changer remet shown à PAGE
   sort: { key: "", dir: 1 }, // tri de la liste : "" (ordre du dossier), name ou size ; dir 1 croissant, -1 décroissant
 };
 
@@ -288,9 +290,7 @@ function lotRender() {
   }
   const list = lotSorted(lot.entries.filter((e) => e.state === lot.tab && lotVisible(e, show)));
   lotSortHeads();
-  const tb = $("#b-tbody");
-  tb.replaceChildren();
-  for (const e of list) tb.append(lotRow(e));
+  lotRows(list);
   const empty = $("#b-empty");
   const help = LOT_TABS.find((t) => t[0] === lot.tab);
   empty.textContent = list.length ? "" : "Rien ici. " + (help ? help[2] : "");
@@ -315,6 +315,49 @@ function lotRender() {
   $("#b-retry").disabled = Date.now() < lot.calmUntil;
   $("#b-retry-how").textContent = ($("#b-sim").checked ? "En simulation (option cochée plus haut) : " : "Pour de vrai, avec les options plus haut : ") + "D3X les reprend du début (doublon cherché sur V3X, hachage, fiche). Une release publiée entre-temps n'est jamais republiée.";
   lotBar();
+}
+
+// Lignes déjà dessinées, par release, avec ce qu'elles montraient.
+const lotDrawn = new WeakMap();
+
+// lotRows met le tableau à jour sans redessiner ce qui n'a pas changé : pendant
+// un lot, lotRender passe chaque seconde. PAGE lignes d'abord, comme dans le
+// Cross-seed ; un autre onglet, tri ou dossier repart de là.
+function lotRows(list) {
+  const view = JSON.stringify([lot.tab, lot.sort, lot.source, lot.dir, !!lot.picked]);
+  if (lot.view !== view) {
+    lot.view = view;
+    lot.shown = PAGE;
+  }
+  // Tout ce que lit lotRow en dehors de la release.
+  const common = JSON.stringify([lot.running, lot.tagged, lot.skipTags, proposed.size]);
+  const rows = list.slice(0, lot.shown).map((e) => {
+    const sig = JSON.stringify(e) + (e.path === lot.current) + common;
+    let d = lotDrawn.get(e);
+    if (!d || d.sig !== sig) {
+      d = { sig, tr: lotRow(e) };
+      lotDrawn.set(e, d);
+    }
+    return d.tr;
+  });
+  const tb = $("#b-tbody");
+  const keep = new Set(rows);
+  for (const tr of [...tb.children]) if (!keep.has(tr)) tr.remove();
+  let at = tb.firstElementChild;
+  for (const tr of rows) {
+    if (tr === at) at = at.nextElementSibling;
+    else tb.insertBefore(tr, at);
+  }
+  const more = $("#b-more");
+  const left = list.length - rows.length;
+  more.classList.toggle("hidden", left <= 0);
+  more.replaceChildren();
+  if (left > 0) {
+    const b = el("button", "btn small", "Afficher la suite");
+    b.type = "button";
+    b.addEventListener("click", () => { lot.shown += PAGE; lotRender(); });
+    more.append(left + " de plus. ", b);
+  }
 }
 
 // Tri de la liste (Turias, 12/11/26) : un clic sur l'en-tête « Taille » ou
