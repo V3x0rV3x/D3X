@@ -217,9 +217,9 @@ type hRow struct {
 	Name     string  `json:"name"`
 	State    string  `json:"state"`
 	Progress float64 `json:"progress"`
-	// CheckProgress : avancement de la vérification en cours (0 à 1), null
-	// quand aucune ne lit le disque. Pendant ce temps, Progress ne bouge pas :
-	// il garde ce que le torrent tenait avant, jusqu'au verdict.
+	// CheckProgress : avancement de la vérification (0 à 1), 0 tant qu'elle
+	// attend son tour, null sans vérification. Pendant ce temps, Progress ne
+	// bouge pas : il garde ce que le torrent tenait avant, jusqu'au verdict.
 	CheckProgress *float64 `json:"checking_progress"`
 	TotalSize     int64    `json:"total_size"`
 	SavePath      string   `json:"save_path"`
@@ -413,7 +413,9 @@ func (h *hydranos) List(ctx context.Context, hashes []string) ([]Torrent, error)
 			// surveillance croit que rien n'a été lu et relance tout. La liste
 			// entière garde Progress : une copie complète que l'on revérifie
 			// ne doit pas y passer pour incomplète.
-			if t.Checking && c.row.CheckProgress != nil {
+			// À 0, rien n'est lu : une vérification annulée dans la file
+			// d'attente ne doit pas passer pour faite.
+			if t.Checking && c.row.CheckProgress != nil && *c.row.CheckProgress > 0 {
 				t.Progress = *c.row.CheckProgress
 			}
 			out = append(out, t)
