@@ -359,13 +359,14 @@ function lotRows(list) {
   const more = $("#b-more");
   const left = list.length - rows.length;
   more.classList.toggle("hidden", left <= 0);
-  more.replaceChildren();
-  if (left > 0) {
+  // Le bouton reste le même d'un rendu à l'autre : il garde le focus et le clic.
+  if (!more.firstChild) {
     const b = el("button", "btn small", "Afficher la suite");
     b.type = "button";
     b.addEventListener("click", () => { lot.shown += PAGE; lotRender(); });
-    more.append(left + " de plus. ", b);
+    more.append(el("span"), " ", b);
   }
+  more.firstChild.textContent = left + " de plus.";
 }
 
 // Tri de la liste (Turias, 12/11/26) : un clic sur l'en-tête « Taille » ou
