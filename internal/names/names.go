@@ -115,14 +115,20 @@ func Words(s string) []string {
 }
 
 // Similarity : part des mots en commun (indice de Jaccard, de 0 à 1).
-func Similarity(a, b string) float64 {
-	A, B := map[string]bool{}, map[string]bool{}
-	for _, w := range Words(a) {
-		A[w] = true
+func Similarity(a, b string) float64 { return SetSimilarity(WordSet(a), WordSet(b)) }
+
+// WordSet : les mots distincts d'un titre (voir Words), à garder quand le même
+// titre se compare à beaucoup d'autres avec SetSimilarity.
+func WordSet(s string) map[string]bool {
+	set := map[string]bool{}
+	for _, w := range Words(s) {
+		set[w] = true
 	}
-	for _, w := range Words(b) {
-		B[w] = true
-	}
+	return set
+}
+
+// SetSimilarity : Similarity sur des mots déjà découpés par WordSet.
+func SetSimilarity(A, B map[string]bool) float64 {
 	if len(A) == 0 || len(B) == 0 {
 		return 0
 	}

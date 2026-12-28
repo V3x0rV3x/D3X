@@ -116,19 +116,43 @@ type requestHit struct {
 // matchRequest : les demandes auxquelles une release répond (même titre, même
 // année quand les deux la donnent, même type quand la demande le dit).
 func matchRequest(name string, reqs []v3x.Request) []requestHit {
+	return matchParsed(name, parseRequests(reqs))
+}
+
+// parsedRequest : une demande, son titre déjà lu. Une analyse compare chaque
+// release à toutes les demandes : leurs titres ne se lisent qu'une fois.
+type parsedRequest struct {
+	v3x.Request
+	words           map[string]bool
+	year            string
+	season, episode int
+}
+
+func parseRequests(reqs []v3x.Request) []parsedRequest {
+	out := make([]parsedRequest, len(reqs))
+	for i, q := range reqs {
+		title, year := names.RequestTitle(q.Title)
+		if q.Year != "" {
+			year = q.Year
+		}
+		p := parsedRequest{Request: q, words: names.WordSet(title), year: year}
+		p.season, p.episode = names.Episode(q.Title)
+		out[i] = p
+	}
+	return out
+}
+
+func matchParsed(name string, reqs []parsedRequest) []requestHit {
 	rel := names.Parse(name)
 	if rel.Title == "" {
 		return nil
 	}
+	relWords := names.WordSet(rel.Title)
 	relS, relE := names.Episode(name)
 	var out []requestHit
 	for _, q := range reqs {
-		title, ty := names.RequestTitle(q.Title)
-		year := q.Year
-		if year == "" {
-			year = ty
-		}
-		sim := names.Similarity(title, rel.Title)
+		year := q.year
+		sim := names.SetSimilarity(q.words, relWords)
 		if sim < 0.85 {
 			continue
 		}
@@ -143,7 +167,7 @@ func matchRequest(name string, reqs []v3x.Request) []requestHit {
 			continue
 		}
 		// Une autre saison (ou un autre épisode) ne remplit pas la demande.
-		if qs, qe := names.Episode(q.Title); qs >= 0 && relS >= 0 && qs != relS || qe >= 0 && relE >= 0 && qe != relE {
+		if q.season >= 0 && relS >= 0 && q.season != relS || q.episode >= 0 && relE >= 0 && q.episode != relE {
 			continue
 		}
 		out = append(out, requestHit{ID: q.ID, Title: q.Title, Year: year, Reward: q.Reward, Mine: q.Mine})
@@ -164,12 +188,13 @@ func (s *Server) requestsMatch(w http.ResponseWriter, r *http.Request) {
 		apiFail(w, err)
 		return
 	}
+	parsed := parseRequests(reqs)
 	out := map[string][]requestHit{}
 	for _, row := range s.engine.Rows() {
 		if row.Status != crossseed.StNone {
 			continue
 		}
-		if hits := matchRequest(row.Name, reqs); len(hits) > 0 {
+		if hits := matchParsed(row.Name, parsed); len(hits) > 0 {
 			out[row.Key] = hits
 		}
 	}
