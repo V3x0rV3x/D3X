@@ -757,3 +757,17 @@ func TestHydranosSeedOnly(t *testing.T) {
 		t.Fatalf("à compléter : %v, seed only %v, à l'arrêt %v, levées %v", err, f.seedOnly, f.paused["hoard"], f.lifts)
 	}
 }
+
+// 1000 morceaux, le dernier plus court et manquant (un .nfo en fin de
+// release) : Hydranos dit 999/1000, D3X compte les octets comme ailleurs.
+func TestHydranosHeldInBytes(t *testing.T) {
+	r := hRow{State: "stopped", Progress: 0.999, TotalSize: 999*1000 + 100, TotalDone: 999 * 1000}
+	if got, want := r.torrent().Progress, 1-100.0/(999*1000+100); got < want-1e-9 || got > want+1e-9 {
+		t.Fatalf("%v, attendu %v", got, want)
+	}
+	for _, r := range []hRow{{Progress: 1, TotalSize: 10, TotalDone: 9}, {Progress: 0.5, TotalSize: 10}} {
+		if got := r.torrent().Progress; got != r.Progress {
+			t.Fatalf("%+v : %v", r, got)
+		}
+	}
+}

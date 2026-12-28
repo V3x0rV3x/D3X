@@ -213,18 +213,20 @@ func (h *hydranos) CanRename() bool { return h.supportsRename() }
 
 // hRow : une ligne d'Hydranos (liste ou détail d'un torrent).
 type hRow struct {
-	Hash       string  `json:"info_hash"`
-	Name       string  `json:"name"`
-	State      string  `json:"state"`
-	Progress   float64 `json:"progress"`
-	TotalSize  int64   `json:"total_size"`
-	SavePath   string  `json:"save_path"`
-	EngineSave string  `json:"engine_save_path"`
-	Tracker    string  `json:"tracker_host"`
-	UserPaused bool    `json:"user_paused"`
-	MultiFile  bool    `json:"multi_file"`
-	Agent      string  `json:"agent"`
-	Category   string  `json:"category"`
+	Hash      string  `json:"info_hash"`
+	Name      string  `json:"name"`
+	State     string  `json:"state"`
+	Progress  float64 `json:"progress"`
+	TotalSize int64   `json:"total_size"`
+	// TotalDone : octets tenus. Seulement dans le détail d'un torrent.
+	TotalDone  int64  `json:"total_done"`
+	SavePath   string `json:"save_path"`
+	EngineSave string `json:"engine_save_path"`
+	Tracker    string `json:"tracker_host"`
+	UserPaused bool   `json:"user_paused"`
+	MultiFile  bool   `json:"multi_file"`
+	Agent      string `json:"agent"`
+	Category   string `json:"category"`
 	// SeedOnly : le torrent sert ce qu'il a, sans jamais télécharger ni écrire
 	// (Hydranos 4.12).
 	SeedOnly bool `json:"seed_only"`
@@ -238,6 +240,17 @@ type hRow struct {
 	// qu'Hydranos ne le sait pas (torrent d'avant le réglage) : on suppose le
 	// dossier, comme lui.
 	ContentFolder *bool `json:"content_folder"`
+}
+
+// held : la part tenue, en octets comme chez les autres clients. Hydranos
+// compte progress en morceaux : quand il manque le dernier, plus court, il
+// donne moins que les octets, et une release à compléter n'atteignait jamais
+// la vérification attendue.
+func (r hRow) held() float64 {
+	if r.Progress < 1 && r.TotalDone > 0 && r.TotalDone < r.TotalSize {
+		return float64(r.TotalDone) / float64(r.TotalSize)
+	}
+	return r.Progress
 }
 
 func (r hRow) torrent() Torrent {
@@ -260,7 +273,7 @@ func (r hRow) torrent() Torrent {
 	}
 	t := Torrent{
 		Hash: hash, Hashes: []string{hash}, Name: r.Name, ContentPath: content,
-		Size: r.TotalSize, TotalSize: r.TotalSize, Progress: r.Progress,
+		Size: r.TotalSize, TotalSize: r.TotalSize, Progress: r.held(),
 		Checking:    r.State == "checking_files" || r.State == "checking",
 		Downloading: !stopped && r.Progress < 1 && (r.State == "downloading" || r.State == "queued"),
 		Stopped:     stopped,
