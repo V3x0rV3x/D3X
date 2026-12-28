@@ -338,6 +338,10 @@ function lotRows(list) {
       d = { sig, tr: lotRow(e) };
       lotDrawn.set(e, d);
     }
+    // Un clic sur la case ne redessine pas la ligne : elle suit la release,
+    // sinon une ligne reprise montrerait l'inverse de ce que le lot prendra.
+    const cb = d.tr.querySelector(".c-check input");
+    if (cb) cb.checked = e.checked && !lotOff(e);
     return d.tr;
   });
   const tb = $("#b-tbody");
