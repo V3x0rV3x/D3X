@@ -83,7 +83,7 @@ func Scan(root string, exclude []string) (*Plan, error) {
 		if err != nil {
 			real = abs
 		}
-		if err := p.walk(abs, "", map[string]bool{real: true}, exclude); err != nil {
+		if err := p.walk(abs, real, "", map[string]bool{real: true}, exclude); err != nil {
 			return nil, err
 		}
 		sort.Slice(p.Files, func(i, j int) bool { return lessPath(p.Files[i].Rel, p.Files[j].Rel) })
@@ -142,8 +142,9 @@ var systemDirs = map[string]bool{
 // pour sa cible (sinon le torrent annonce la taille du lien et le hachage lit
 // la cible). Lien cassé ignoré ; lien vers un dossier déjà parcouru ou parent
 // ignoré, pour ne jamais boucler ni hacher un disque entier. Les chemins
-// gardés (Abs) sont les chemins ordinaires ; le système reçoit OSPath.
-func (p *Plan) walk(dir, rel string, seen map[string]bool, exclude []string) error {
+// gardés (Abs) sont les chemins ordinaires ; le système reçoit OSPath. realDir :
+// dir, liens résolus.
+func (p *Plan) walk(dir, realDir, rel string, seen map[string]bool, exclude []string) error {
 	entries, err := os.ReadDir(OSPath(dir))
 	if err != nil {
 		return err
@@ -170,7 +171,11 @@ func (p *Plan) walk(dir, rel string, seen map[string]bool, exclude []string) err
 			// Windows le lirait sans ce point, peut-être un dossier voisin
 			// déjà parcouru.
 			real := full
-			if OSPath(full) == full {
+			if e.Type() == os.ModeDir {
+				// Dossier ordinaire, ni lien ni jonction : rien à résoudre
+				// (résoudre relit chaque dossier du chemin, lent sur un partage).
+				real = filepath.Join(realDir, name)
+			} else if OSPath(full) == full {
 				if target, err := filepath.EvalSymlinks(full); err == nil {
 					real = target
 				}
@@ -180,7 +185,7 @@ func (p *Plan) walk(dir, rel string, seen map[string]bool, exclude []string) err
 				continue
 			}
 			seen[real] = true
-			if err := p.walk(full, r, seen, exclude); err != nil {
+			if err := p.walk(full, real, r, seen, exclude); err != nil {
 				return err
 			}
 		case st.Mode().IsRegular():

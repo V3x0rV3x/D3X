@@ -166,6 +166,33 @@ func TestSymlinkLoop(t *testing.T) {
 	}
 }
 
+// Un dossier atteint par un lien puis par son vrai chemin (ou l'inverse) ne
+// compte qu'une fois, même sous un sous-dossier ordinaire.
+func TestSymlinkSameFolder(t *testing.T) {
+	setEnv(t)
+	dir := filepath.Join(t.TempDir(), "R")
+	write(t, filepath.Join(dir, "m", "sub", "v.mkv"), 1000, 8)
+	for _, name := range []string{"a-lien", "z-lien"} {
+		if err := os.Symlink(filepath.Join(dir, "m", "sub"), filepath.Join(dir, name)); err != nil {
+			t.Skip("liens symboliques indisponibles ici : ", err)
+		}
+	}
+	// Aussi par un lien vers la racine : les chemins lus diffèrent des vrais.
+	root := filepath.Join(filepath.Dir(dir), "racine-lien")
+	if err := os.Symlink(dir, root); err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []string{dir, root} {
+		p, err := Scan(from, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Files) != 1 || p.Files[0].Rel != "a-lien/v.mkv" || len(p.Skipped) != 2 {
+			t.Fatalf("%s : dossier compté plusieurs fois : %+v, écartés %v", from, p.Files, p.Skipped)
+		}
+	}
+}
+
 func TestAutoPieceLength(t *testing.T) {
 	for _, c := range []struct{ total, want int64 }{
 		{700 << 20, 512 << 10},

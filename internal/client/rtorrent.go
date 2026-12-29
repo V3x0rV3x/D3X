@@ -314,21 +314,28 @@ func (r *rtorrent) List(ctx context.Context, hashes []string) ([]Torrent, error)
 func (r *rtorrent) Export(context.Context, string) ([]byte, error) { return nil, ErrNoExport }
 
 func (r *rtorrent) Files(ctx context.Context, hash string) ([]torrent.File, int64, error) {
-	list, err := r.List(ctx, []string{hash})
+	// Le nom et la taille de ce torrent seulement : List relit tout le client,
+	// et la première analyse appelle Files une fois par torrent.
+	id := strings.ToUpper(hash)
+	nv, err := r.call(ctx, "d.name", id)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "info-hash") {
+			return nil, 0, errors.New("torrent introuvable")
+		}
+		return nil, 0, err
+	}
+	name := asString(nv)
+	sv, err := r.call(ctx, "d.size_bytes", id)
 	if err != nil {
 		return nil, 0, err
 	}
-	if len(list) == 0 {
-		return nil, 0, errors.New("torrent introuvable")
-	}
-	t := list[0]
-	v, err := r.call(ctx, "f.multicall", strings.ToUpper(hash), "", "f.path=", "f.size_bytes=")
+	v, err := r.call(ctx, "f.multicall", id, "", "f.path=", "f.size_bytes=")
 	if err != nil {
 		return nil, 0, err
 	}
 	rows, _ := v.([]interface{})
 	var out []torrent.File
-	mv, err := r.call(ctx, "d.is_multi_file", strings.ToUpper(hash))
+	mv, err := r.call(ctx, "d.is_multi_file", id)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -340,11 +347,11 @@ func (r *rtorrent) Files(ctx context.Context, hash string) ([]torrent.File, int6
 		}
 		path := asString(f[0])
 		if multi {
-			path = t.Name + "/" + path
+			path = name + "/" + path
 		}
 		out = append(out, torrent.File{Path: path, Size: asInt(f[1]), Index: i})
 	}
-	return out, t.TotalSize, nil
+	return out, asInt(sv), nil
 }
 
 func (r *rtorrent) Add(ctx context.Context, name string, raw []byte, o AddOptions) error {
