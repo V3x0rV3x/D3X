@@ -50,6 +50,8 @@ type fakeHydranos struct {
 	seedOnly bool
 	lifts    []string
 	noLift   bool
+	// Champs ajoutés tels quels aux lignes (erreur, mise à part…).
+	extra map[string]interface{}
 }
 
 func (f *fakeHydranos) row(engine string) map[string]interface{} {
@@ -72,6 +74,9 @@ func (f *fakeHydranos) row(engine string) map[string]interface{} {
 	}
 	if f.check != nil {
 		row["state"], row["progress"], row["checking_progress"] = "checking_files", f.held0, *f.check
+	}
+	for k, v := range f.extra {
+		row[k] = v
 	}
 	if f.content != "" {
 		row["content_path"] = f.content
@@ -820,6 +825,33 @@ func TestHydranosHeldInBytes(t *testing.T) {
 	for _, r := range []hRow{{Progress: 1, TotalSize: 10, TotalDone: 9}, {Progress: 0.5, TotalSize: 10}} {
 		if got := r.torrent().Progress; got != r.Progress {
 			t.Fatalf("%+v : %v", r, got)
+		}
+	}
+}
+
+// Ce qu'Hydranos dit d'un torrent qu'il ne peut pas vérifier : son erreur
+// d'abord, sinon le dossier à part où il l'a rangé, sinon sa note.
+func TestHydranosProblem(t *testing.T) {
+	f, c, hash := newFake(t, "4.8.1")
+	f.held["hoard"] = true
+	for _, x := range []struct {
+		extra map[string]interface{}
+		want  string
+	}{
+		{map[string]interface{}{"isolated_from": nil, "torrent_error": false, "torrent_error_msg": ""}, ""},
+		// Fichiers absents : une note, sans que le torrent soit en erreur.
+		{map[string]interface{}{"torrent_error": false, "torrent_error_msg": "cannot find the data"}, "Hydranos signale : cannot find the data"},
+		// Mis à part, son dossier est vide : c'est la mise à part qui l'explique.
+		{map[string]interface{}{"torrent_error": false, "torrent_error_msg": "cannot find the data", "isolated_from": "/data", "engine_save_path": "/data/R [0123abcd]"}, "Hydranos l'a rangé à part dans « /data/R [0123abcd] », car un autre torrent utilise déjà des fichiers du même nom dans « /data »"},
+		{map[string]interface{}{"torrent_error": true, "torrent_error_msg": "permission\n denied", "isolated_from": "/data"}, "Hydranos signale : permission denied"},
+		{map[string]interface{}{"isolated_from": "/data", "engine_save_path": "/data/R [0123abcd]"}, "Hydranos l'a rangé à part dans « /data/R [0123abcd] », car un autre torrent utilise déjà des fichiers du même nom dans « /data »"},
+	} {
+		f.mu.Lock()
+		f.extra = x.extra
+		f.mu.Unlock()
+		l, err := c.List(context.Background(), []string{hash})
+		if err != nil || len(l) != 1 || l[0].Problem != x.want {
+			t.Errorf("%v : %+v %v", x.extra, l, err)
 		}
 	}
 }
