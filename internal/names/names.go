@@ -20,6 +20,7 @@ var (
 	yearRe    = regexp.MustCompile(`^(19[0-9]{2}|20[0-9]{2})$`)
 	tvRe      = regexp.MustCompile(`(?i)^(s[0-9]{1,2}(e[0-9]{1,3})*|saison|season|integrale|intégrale|complete)$`)
 	stopToken = regexp.MustCompile(`(?i)^(s[0-9]{1,2}(e[0-9]{1,3})*|saison|season|[0-9]{3,4}p|4k|uhd|hdr|hdr10|dv|web|webrip|web-?dl|bluray|blu-ray|bdrip|brrip|hdtv|dvdrip|remux|x26[45]|h26[45]|hevc|avc|multi|multi2|vff|vfq|vfi|vf2|vf|vostfr|vost|french|truefrench|subfrench|english|vo|ac3|eac3|dts|aac|flac|ddp|atmos|10bit|proper|repack|extended|unrated|imax|integrale|intégrale|complete)$`)
+	yearInRe  = regexp.MustCompile(`[\(\[]((?:19|20)[0-9]{2})[\)\]]`)
 	bracketRe = regexp.MustCompile(`[\[\(\{][^\]\)\}]*[\]\)\}]`)
 )
 
@@ -29,7 +30,7 @@ func Parse(name string) Release {
 	// L'année entre parenthèses est gardée, le reste entre crochets ne dit
 	// rien du titre.
 	var year string
-	if m := regexp.MustCompile(`[\(\[]((?:19|20)[0-9]{2})[\)\]]`).FindStringSubmatch(n); m != nil {
+	if m := yearInRe.FindStringSubmatch(n); m != nil {
 		year = m[1]
 	}
 	n = bracketRe.ReplaceAllString(n, " ")
@@ -141,9 +142,11 @@ func SetSimilarity(A, B map[string]bool) float64 {
 	return float64(n) / float64(len(A)+len(B)-n)
 }
 
+var yearTailRe = regexp.MustCompile(`\s*\(((?:19|20)[0-9]{2})\)\s*$`)
+
 // TitleOnly retire l'année entre parenthèses d'un titre (« Malfaisante (2026) »).
 func TitleOnly(s string) (string, string) {
-	m := regexp.MustCompile(`\s*\(((?:19|20)[0-9]{2})\)\s*$`).FindStringSubmatch(s)
+	m := yearTailRe.FindStringSubmatch(s)
 	if m == nil {
 		return strings.TrimSpace(s), ""
 	}

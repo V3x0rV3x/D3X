@@ -191,6 +191,11 @@ func (s *Server) requestsMatch(w http.ResponseWriter, r *http.Request) {
 	parsed := parseRequests(reqs)
 	out := map[string][]requestHit{}
 	for _, row := range s.engine.Rows() {
+		// Page fermée ou délai passé : plus personne n'attend la réponse
+		// (prot0xart, forum V3X, 29/12/26).
+		if ctx.Err() != nil {
+			return
+		}
 		if row.Status != crossseed.StNone {
 			continue
 		}
