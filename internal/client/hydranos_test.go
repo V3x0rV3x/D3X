@@ -46,6 +46,10 @@ type fakeHydranos struct {
 	// Vérification en cours : progress reste à held0, checking_progress avance.
 	check *float64
 	held0 float64
+	// « seed only » du torrent ; lifts : levées reçues ; noLift : refusées.
+	seedOnly bool
+	lifts    []string
+	noLift   bool
 }
 
 func (f *fakeHydranos) row(engine string) map[string]interface{} {
@@ -61,7 +65,7 @@ func (f *fakeHydranos) row(engine string) map[string]interface{} {
 		"info_hash": f.hash, "name": "Release.Test", "state": state, "progress": 1.0,
 		"total_size": 1000, "save_path": "/categorie", "engine_save_path": "/data", "tracker_host": f.tracker,
 		"user_paused": paused, "multi_file": !f.mono, "agent": "local-" + engine,
-		"content_folder": f.contentFolder,
+		"content_folder": f.contentFolder, "seed_only": f.seedOnly,
 	}
 	if f.hold {
 		row["progress"] = 0.0
@@ -128,6 +132,7 @@ func (f *fakeHydranos) handler(t *testing.T) http.Handler {
 				return
 			}
 			f.held["hoard"] = true
+			f.seedOnly = f.upload["seed_only"] == "true"
 			reply(200, map[string]string{"info_hash": f.hash, "name": "Release.Test", "engine": "hoard", "mode": "hoard"})
 		case strings.HasPrefix(p, "/api/hoard/torrents/"+f.hash) || strings.HasPrefix(p, "/api/race/torrents/"+f.hash):
 			role := strings.Split(p, "/")[2]
@@ -161,6 +166,16 @@ func (f *fakeHydranos) handler(t *testing.T) http.Handler {
 				}
 			}
 			reply(200, map[string]interface{}{"files": files})
+		case p == "/api/torrents/"+f.hash+"/seed-only" && r.Method == http.MethodPost:
+			if f.noLift {
+				reply(500, map[string]string{"error": "store refused"})
+				return
+			}
+			var b map[string]bool
+			json.NewDecoder(r.Body).Decode(&b)
+			f.seedOnly = b["seed_only"]
+			f.lifts = append(f.lifts, engine)
+			reply(200, map[string]interface{}{"info_hash": f.hash})
 		case p == "/api/torrents/"+f.hash+"/files/rename":
 			if f.version < "4.6" {
 				w.WriteHeader(404) // route inconnue : axum répond 404 sans corps
@@ -747,5 +762,64 @@ func TestHydranosCheckProgress(t *testing.T) {
 	f.mu.Unlock()
 	if l, err = c.List(ctx, []string{hash}); err != nil || l[0].Checking || l[0].Progress != 1 {
 		t.Fatalf("après la vérification : %+v %v", l, err)
+	}
+}
+
+// Un ajout naît « seed only » : un démarrage ordinaire ne lève jamais
+// l'interdiction de télécharger. Seule une release à compléter la lève, sur la
+// copie de D3X, et ne démarre pas si la levée est refusée.
+func TestHydranosSeedOnly(t *testing.T) {
+	raw, _ := sampleTorrent(t)
+	f, c, hash := newFake(t, "4.12.0")
+	ctx := context.Background()
+	if err := c.Add(ctx, "x.torrent", raw, AddOptions{SavePath: "/data"}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.paused["hoard"] = true
+	f.mu.Unlock()
+	if f.upload["seed_only"] != "true" {
+		t.Fatalf("champs envoyés : %v", f.upload)
+	}
+	if err := c.Start(ctx, hash); err != nil || !f.seedOnly || len(f.lifts) != 0 {
+		t.Fatalf("démarrage ordinaire : %v, seed only %v, levées %v", err, f.seedOnly, f.lifts)
+	}
+	f.mu.Lock()
+	f.paused["hoard"], f.noLift = true, true
+	f.mu.Unlock()
+	cp := c.(Completer)
+	if lifted, err := cp.StartIncomplete(ctx, hash); err == nil || lifted || !f.paused["hoard"] {
+		t.Fatalf("levée refusée : %v %v, à l'arrêt %v", lifted, err, f.paused["hoard"])
+	}
+	f.mu.Lock()
+	f.noLift = false
+	f.mu.Unlock()
+	if lifted, err := cp.StartIncomplete(ctx, hash); err != nil || !lifted || f.seedOnly || f.paused["hoard"] || len(f.lifts) != 1 || f.lifts[0] != "hoard" {
+		t.Fatalf("à compléter : %v, seed only %v, à l'arrêt %v, levées %v", err, f.seedOnly, f.paused["hoard"], f.lifts)
+	}
+}
+
+// Une fois la release complète, l'interdiction est remise sur la copie de D3X.
+func TestHydranosBlockDownload(t *testing.T) {
+	f, c, hash := newFake(t, "4.12.0")
+	f.held["hoard"] = true
+	for range 2 { // la seconde fois, déjà remise : rien à envoyer
+		if err := c.(Completer).BlockDownload(context.Background(), hash); err != nil || !f.seedOnly || len(f.lifts) != 1 {
+			t.Fatalf("remise : %v, seed only %v, demandes %v", err, f.seedOnly, f.lifts)
+		}
+	}
+}
+
+// 1000 morceaux, le dernier plus court et manquant (un .nfo en fin de
+// release) : Hydranos dit 999/1000, D3X compte les octets comme ailleurs.
+func TestHydranosHeldInBytes(t *testing.T) {
+	r := hRow{State: "stopped", Progress: 0.999, TotalSize: 999*1000 + 100, TotalDone: 999 * 1000}
+	if got, want := r.torrent().Progress, 1-100.0/(999*1000+100); got < want-1e-9 || got > want+1e-9 {
+		t.Fatalf("%v, attendu %v", got, want)
+	}
+	for _, r := range []hRow{{Progress: 1, TotalSize: 10, TotalDone: 9}, {Progress: 0.5, TotalSize: 10}} {
+		if got := r.torrent().Progress; got != r.Progress {
+			t.Fatalf("%+v : %v", r, got)
+		}
 	}
 }

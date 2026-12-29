@@ -222,13 +222,18 @@ type hRow struct {
 	// bouge pas : il garde ce que le torrent tenait avant, jusqu'au verdict.
 	CheckProgress *float64 `json:"checking_progress"`
 	TotalSize     int64    `json:"total_size"`
-	SavePath      string   `json:"save_path"`
-	EngineSave    string   `json:"engine_save_path"`
-	Tracker       string   `json:"tracker_host"`
-	UserPaused    bool     `json:"user_paused"`
-	MultiFile     bool     `json:"multi_file"`
-	Agent         string   `json:"agent"`
-	Category      string   `json:"category"`
+	// TotalDone : octets tenus. Seulement dans le détail d'un torrent.
+	TotalDone  int64  `json:"total_done"`
+	SavePath   string `json:"save_path"`
+	EngineSave string `json:"engine_save_path"`
+	Tracker    string `json:"tracker_host"`
+	UserPaused bool   `json:"user_paused"`
+	MultiFile  bool   `json:"multi_file"`
+	Agent      string `json:"agent"`
+	Category   string `json:"category"`
+	// SeedOnly : le torrent sert ce qu'il a, sans jamais télécharger ni écrire
+	// (Hydranos 4.12).
+	SeedOnly bool `json:"seed_only"`
 	// Tags : null pour un torrent sans étiquette.
 	Tags []string `json:"tags"`
 	// ContentPath : le dossier commun des fichiers (celui du renommage), quand
@@ -244,6 +249,17 @@ type hRow struct {
 // checking : le torrent vérifie, ou attend de vérifier.
 func (r hRow) checking() bool {
 	return r.State == "checking_files" || r.State == "checking"
+}
+
+// held : la part tenue, en octets comme chez les autres clients. Hydranos
+// compte progress en morceaux : quand il manque le dernier, plus court, il
+// donne moins que les octets, et une release à compléter n'atteignait jamais
+// la vérification attendue.
+func (r hRow) held() float64 {
+	if r.Progress < 1 && r.TotalDone > 0 && r.TotalDone < r.TotalSize {
+		return float64(r.TotalDone) / float64(r.TotalSize)
+	}
+	return r.Progress
 }
 
 func (r hRow) torrent() Torrent {
@@ -266,7 +282,7 @@ func (r hRow) torrent() Torrent {
 	}
 	t := Torrent{
 		Hash: hash, Hashes: []string{hash}, Name: r.Name, ContentPath: content,
-		Size: r.TotalSize, TotalSize: r.TotalSize, Progress: r.Progress,
+		Size: r.TotalSize, TotalSize: r.TotalSize, Progress: r.held(),
 		Checking:    r.checking(),
 		Downloading: !stopped && r.Progress < 1 && (r.State == "downloading" || r.State == "queued"),
 		Stopped:     stopped,
@@ -579,7 +595,11 @@ func (h *hydranos) Add(ctx context.Context, name string, raw []byte, o AddOption
 	// la course et pas pour seeder longtemps. Un cross-seed est un seed long.
 	// Si aucun moteur n'a le rôle hoard, Hydranos refuse (400) avec un message
 	// que l'ajout remonte tel quel.
-	fields := [][2]string{{"paused", "true"}, {"create_subfolder", "false"}, {"mode", "hoard"}}
+	// seed_only : le torrent naît avec l'interdiction de télécharger. Même
+	// démarré à la main dans Hydranos sous 100 %, il sert ce qu'il a et n'écrit
+	// jamais dans les fichiers du membre. Hydranos d'avant la 4.12 ignore le
+	// champ : D3X le surveille comme avant.
+	fields := [][2]string{{"paused", "true"}, {"create_subfolder", "false"}, {"mode", "hoard"}, {"seed_only", "true"}}
 	if o.SavePath != "" {
 		fields = append(fields, [2]string{"savepath", o.SavePath})
 	}
@@ -656,6 +676,43 @@ func (h *hydranos) pause(ctx context.Context, hash string, paused bool) error {
 
 func (h *hydranos) Start(ctx context.Context, hash string) error { return h.pause(ctx, hash, false) }
 func (h *hydranos) Stop(ctx context.Context, hash string) error  { return h.pause(ctx, hash, true) }
+
+// StartIncomplete démarre une release à compléter : l'interdiction de
+// télécharger est levée sur la copie de D3X, puis elle démarre. Si la levée
+// est refusée, rien ne démarre.
+func (h *hydranos) StartIncomplete(ctx context.Context, hash string) (bool, error) {
+	c, err := h.find(ctx, hash)
+	if err != nil {
+		return false, err
+	}
+	if c.row.SeedOnly {
+		if err := h.setSeedOnly(ctx, c, false); err != nil {
+			return false, err
+		}
+	}
+	return c.row.SeedOnly, h.pause(ctx, hash, false)
+}
+
+// BlockDownload remet l'interdiction de télécharger sur la copie de D3X.
+func (h *hydranos) BlockDownload(ctx context.Context, hash string) error {
+	c, err := h.find(ctx, hash)
+	if err != nil || c.row.SeedOnly {
+		return err
+	}
+	return h.setSeedOnly(ctx, c, true)
+}
+
+func (h *hydranos) setSeedOnly(ctx context.Context, c hCopy, on bool) error {
+	body, _ := json.Marshal(map[string]bool{"seed_only": on})
+	code, data, err := h.do(ctx, http.MethodPost, "/api/torrents/"+url.PathEscape(c.row.Hash)+"/seed-only", url.Values{"engine": {c.engine}}, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	if code/100 != 2 {
+		return httpFailure(code, data)
+	}
+	return nil
+}
 
 // RemoveKeepFiles retire la copie de D3X, jamais les fichiers : delete_files
 // n'est pas envoyé (absent, Hydranos les garde). Un torrent qui n'y est plus

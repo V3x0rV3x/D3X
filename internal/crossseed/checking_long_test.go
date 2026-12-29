@@ -86,3 +86,43 @@ func TestStepAutoManage(t *testing.T) {
 		}
 	}
 }
+
+// Client simulé qui interdit de télécharger tant qu'on ne complète pas.
+type completeClient struct {
+	stepClient
+	completes int
+}
+
+func (c *completeClient) StartIncomplete(context.Context, string) (bool, error) {
+	c.completes++
+	return true, nil
+}
+func (c *completeClient) BlockDownload(context.Context, string) error { return nil }
+
+// Sous 100 %, seul un ajout « à compléter » a le droit de télécharger ; un
+// cross-seed ordinaire reste à l'arrêt, et un ajout complet démarre sans que
+// l'interdiction soit levée.
+func TestStepOnlyCompletesWhenAsked(t *testing.T) {
+	isolatedConfig(t)
+	const h = "fedcba9876543210fedcba9876543210fedcba98"
+	for _, x := range []struct {
+		name              string
+		min, at           float64
+		starts, completes int
+		status            string
+	}{
+		{"à compléter", 0.9, 0.95, 0, 1, StSeeding},
+		{"ordinaire", 0, 0.95, 0, 0, StFailed},
+		{"complet", 0, 1, 1, 0, StSeeding},
+	} {
+		e := &Engine{rows: map[string]*Row{}, watches: map[string]*watch{}, final: map[string]WatchState{}}
+		e.watches[h] = &watch{Key: "k", Name: "Release.Z", Client: "c1", InfoHash: h, Status: StChecking, Since: time.Now(),
+			SawChecking: true, CheckMoved: true, MinProgress: x.min, EndAt: time.Now().Add(-time.Hour), EndProgress: x.at}
+		q := &completeClient{}
+		e.step(context.Background(), q, h, map[string]client.Torrent{h: {Hash: h, Progress: x.at, Stopped: true}})
+		st, _ := e.WatchOf(h)
+		if q.starts != x.starts || q.completes != x.completes || st.Status != x.status {
+			t.Errorf("%s : démarrages %d, complétés %d, état %s", x.name, q.starts, q.completes, st.Status)
+		}
+	}
+}

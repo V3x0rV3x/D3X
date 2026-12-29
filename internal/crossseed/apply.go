@@ -245,7 +245,8 @@ func (e *Engine) watchLoop() {
 			}
 		}
 		e.mu.Unlock()
-		if len(byClient) == 0 {
+		open := withFailed && e.anyOpen()
+		if len(byClient) == 0 && !open {
 			continue
 		}
 		env, err := e.clients()
@@ -255,6 +256,9 @@ func (e *Engine) watchLoop() {
 		e.mu.Lock()
 		e.autoTMM = env.Cfg != nil && env.Cfg.AutoTMM
 		e.mu.Unlock()
+		if open {
+			e.reblock(env)
+		}
 		for id, hashes := range byClient {
 			t := env.Get(id)
 			if t == nil && id != "" && env.Cfg != nil && env.Cfg.Client(id) == nil {
@@ -418,7 +422,7 @@ func (e *Engine) step(ctx context.Context, q client.Client, h string, byHash map
 		// Release à compléter : ce qui manque n'est que les morceaux des petits
 		// fichiers annexes, le client les télécharge puis seede (MiTor).
 		if minP > 0 && t.Progress+1e-6 >= minP {
-			if err := q.Start(ctx, h); err != nil {
+			if err := e.startIncomplete(ctx, q, w.Client, h); err != nil {
 				set(StChecking, "vérifié à "+pct(t.Progress)+", démarrage refusé : "+err.Error())
 				return
 			}
@@ -923,6 +927,7 @@ func hasHash(lst []client.Torrent, h string) bool {
 }
 
 func (e *Engine) loadWatches() {
+	e.loadOpen()
 	p, err := config.Path("pending.json")
 	if err != nil {
 		return
