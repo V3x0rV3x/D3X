@@ -213,18 +213,22 @@ func (h *hydranos) CanRename() bool { return h.supportsRename() }
 
 // hRow : une ligne d'Hydranos (liste ou détail d'un torrent).
 type hRow struct {
-	Hash       string  `json:"info_hash"`
-	Name       string  `json:"name"`
-	State      string  `json:"state"`
-	Progress   float64 `json:"progress"`
-	TotalSize  int64   `json:"total_size"`
-	SavePath   string  `json:"save_path"`
-	EngineSave string  `json:"engine_save_path"`
-	Tracker    string  `json:"tracker_host"`
-	UserPaused bool    `json:"user_paused"`
-	MultiFile  bool    `json:"multi_file"`
-	Agent      string  `json:"agent"`
-	Category   string  `json:"category"`
+	Hash     string  `json:"info_hash"`
+	Name     string  `json:"name"`
+	State    string  `json:"state"`
+	Progress float64 `json:"progress"`
+	// CheckProgress : avancement de la vérification (0 à 1), 0 tant qu'elle
+	// attend son tour, null sans vérification. Pendant ce temps, Progress ne
+	// bouge pas : il garde ce que le torrent tenait avant, jusqu'au verdict.
+	CheckProgress *float64 `json:"checking_progress"`
+	TotalSize     int64    `json:"total_size"`
+	SavePath      string   `json:"save_path"`
+	EngineSave    string   `json:"engine_save_path"`
+	Tracker       string   `json:"tracker_host"`
+	UserPaused    bool     `json:"user_paused"`
+	MultiFile     bool     `json:"multi_file"`
+	Agent         string   `json:"agent"`
+	Category      string   `json:"category"`
 	// Tags : null pour un torrent sans étiquette.
 	Tags []string `json:"tags"`
 	// ContentPath : le dossier commun des fichiers (celui du renommage), quand
@@ -235,6 +239,11 @@ type hRow struct {
 	// qu'Hydranos ne le sait pas (torrent d'avant le réglage) : on suppose le
 	// dossier, comme lui.
 	ContentFolder *bool `json:"content_folder"`
+}
+
+// checking : le torrent vérifie, ou attend de vérifier.
+func (r hRow) checking() bool {
+	return r.State == "checking_files" || r.State == "checking"
 }
 
 func (r hRow) torrent() Torrent {
@@ -258,7 +267,7 @@ func (r hRow) torrent() Torrent {
 	t := Torrent{
 		Hash: hash, Hashes: []string{hash}, Name: r.Name, ContentPath: content,
 		Size: r.TotalSize, TotalSize: r.TotalSize, Progress: r.Progress,
-		Checking:    r.State == "checking_files" || r.State == "checking",
+		Checking:    r.checking(),
 		Downloading: !stopped && r.Progress < 1 && (r.State == "downloading" || r.State == "queued"),
 		Stopped:     stopped,
 		Category:    r.Category,
@@ -398,7 +407,18 @@ func (h *hydranos) List(ctx context.Context, hashes []string) ([]Torrent, error)
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, c.row.torrent())
+			t := c.row.torrent()
+			// Torrent suivi : pendant sa vérification, l'avancement est celui
+			// de la vérification, comme chez les autres clients. Sans lui, la
+			// surveillance croit que rien n'a été lu et relance tout. La liste
+			// entière garde Progress : une copie complète que l'on revérifie
+			// ne doit pas y passer pour incomplète.
+			// À 0, rien n'est lu : une vérification annulée dans la file
+			// d'attente ne doit pas passer pour faite.
+			if t.Checking && c.row.CheckProgress != nil && *c.row.CheckProgress > 0 {
+				t.Progress = *c.row.CheckProgress
+			}
+			out = append(out, t)
 		}
 		return out, nil
 	}
